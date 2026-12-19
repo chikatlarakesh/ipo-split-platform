@@ -3,42 +3,58 @@
 Admin-only planning and record-keeping tool for group IPO splits. It does not move money, store PAN numbers, or submit applications.
 
 ## Layout
-- `packages/engine` – pure TypeScript matching, group-forming and payment-netting engine (all money in integer paise). Tested with Vitest.
-- `apps/web` – Next.js admin app + public read-only share page, using an embedded Postgres (PGlite) saved in `apps/web/data/`.
+- `packages/engine` – pure TypeScript matching, group-forming, editing and payment-netting engine (all money in integer paise). Tested with Vitest.
+- `apps/web` – Next.js admin app + public read-only share page. Data lives in Postgres: embedded PGlite files in `apps/web/data/` locally, or a hosted Postgres when `DATABASE_URL` is set.
 
-## Run
+## Run locally
 ```powershell
 npm install
 copy apps\web\.env.example apps\web\.env.local   # then edit ADMIN_PASSWORD and AUTH_SECRET
 npm test        # engine tests
 npm run dev     # http://localhost:3000
 ```
+Stop the dev server before running `npm run build`; both use `apps/web/.next` and a build under a running dev server corrupts its cache (delete `apps/web/.next` if that happens).
 
-## Flow
-1. **People & PANs** – add people, their PAN account labels (own / relation), and close-friend lists.
-2. **Create IPO** – price, shares per lot, splits per lot, shortage policy.
-3. On the IPO page: choose available PANs, enter each person's fixed splits, **Generate matching** (a draft).
-4. **Approve & lock**. Reopening a locked matching needs a reason and is written to the audit log.
-5. Share the `/s/<token>` link: everyone sees the arrangement read-only.
+## Flow for each new IPO
+Your people, PAN labels and friend lists persist between IPOs. Do not use **Replace all data** (it erases everything).
+1. **People & PANs** – only if something changed: add people and PAN labels (own / relation), or paste updated friend lists.
+2. **Create an IPO** (dashboard) – company, 2 to 4 letter company code (unique), issue price, shares per lot, splits per lot, shortage policy.
+3. On the IPO page: untick PAN accounts that cannot be used, enter each person's fixed splits and **Save requests**, then **Generate matching** (a draft).
+4. Review the draft; swap people, change leaders. Re-running the matching discards hand edits, so edit last.
+5. **Approve & lock**. Groups take the next free numbers and a read-only link appears.
+6. Late change: **Reopen to edit** (reason required, audited). This revokes the link; locking again creates a new one and keeps the group numbers.
 
-## Friend lists
-Real data is never committed. Put your group in `apps/web/private/group.json` and `apps/web/private/friends.txt` (git-ignored), or upload/paste them in the app. Fictional examples live in `apps/web/seed/`. Friend line format: `Name - {Friend, Friend}`. Friendship is a preference only; lists are directed and stored as written.
+## Read-only share link
+- Locking a matching creates a long random link, `/s/<token>`, shown on the IPO page with a Copy button. It works on any device without signing in and shows only the locked arrangement (never a draft).
+- Reopening the matching revokes the link immediately; locking again creates a new one.
+
+## Data and privacy
+- Real data is never committed. Put your group in `apps/web/private/group.json` and `apps/web/private/friends.txt` (git-ignored), or upload/paste them in the app (dashboard **Replace all data**, People page **Update friends**). Fictional examples live in `apps/web/seed/`.
+- Friend line format: `Name - {Friend, Friend}`. Names match ignoring case, repeated friends count once, a person listing themselves is ignored. Lists are directed and stored as written.
+- Duplicate person names and duplicate PAN labels (ignoring case) are rejected.
+- No PAN numbers, bank details or UPI information are stored anywhere.
 
 ## Rules the engine enforces
 - A group holds at most `splits per lot + 1` people (5 by default). Extra people mean extra groups, never bigger ones. If some data cannot meet the limit, the draft says so.
 - Each group has its own leader; leaders are spread over different people.
 - Each investor is guaranteed min(requested, splits-per-lot × available PANs they bring) first.
 - Remaining capacity follows the shortage policy (round-robin, first-come, proportional). Nobody is silently cut; the shortfall is shown as "more PANs needed".
-- One split per person per application. Only whole applications are filled.
-- Groups of about 4 applications, grouped by friendship; own accounts are filled first; payments are netted to as few transfers as possible and checked against daily UPI limits.
+- One split per person per lot. Only whole lots are filled.
+- Groups of about 4 lots, grouped by friendship; own accounts are filled first; payments are netted to as few transfers as possible and checked against daily UPI limits.
 
 ## Admin login, group names, editing
-- One admin account (stored hashed in the database). First start creates user `admin` with `ADMIN_PASSWORD`; change it on the Settings page.
-- Group names look like `IPO-CB-SU13015`: company code, leader's first 2 letters, main investors, intermediate investors, 3-digit group number (counter starts at 010 and is remembered across IPOs, consumed when a matching is locked).
-- On a draft matching the admin can swap people between lots or groups (blocked if a group would exceed the people cap unless explicitly allowed), change leaders, and rename people and PAN labels. Everything recomputes.
+- One admin account, stored hashed in the database. First start creates user `admin` with `ADMIN_PASSWORD`; change it on the Settings page. In production `ADMIN_PASSWORD` is required and is never written to a file.
+- Group names look like `IPO-CB-SU13015`: company code, leader's first 2 letters, main investors (their own PAN lot is in the group), intermediate investors (everyone else), 3-digit group number. The counter starts at 010, is remembered across IPOs, and is consumed the first time a matching is locked. It can be changed on the dashboard.
+- On a draft matching the admin can swap people between lots or groups, change leaders, rename people and PAN labels, and edit IPO details and pricing. Everything recomputes.
+- A swap that would push a group over the people cap is blocked with a message, unless "allow more people than the group limit" is ticked. The cap itself is never raised by an exception.
+- The admin pages show a spinner on every submit button and a loading screen while a page loads.
+
+## Not built yet
+- Minimal re-arrangement for late changes (people joining or changing their request after groups are formed); today you reopen and edit by hand or regenerate.
 
 ## Deploy (free): Vercel + Neon
 The app uses embedded files locally and real Postgres when `DATABASE_URL` is set.
 1. Create a free Postgres database at neon.tech and copy its connection string.
-2. Import this repo at vercel.com and set environment variables: `DATABASE_URL`, `ADMIN_PASSWORD`, `AUTH_SECRET` (any long random string).
+2. Import this repo at vercel.com with Root Directory `apps/web` and set environment variables: `DATABASE_URL`, `ADMIN_PASSWORD`, `AUTH_SECRET` (any long random string).
 3. Deploy. Every push to `main` redeploys. Then sign in as `admin` and upload your private group/friends files from the dashboard.
+Keep connection strings and secrets in the host's environment settings only, never in the repository.
