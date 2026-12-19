@@ -1,0 +1,120 @@
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { PGlite } from "@electric-sql/pglite";
+
+/**
+ * Embedded PostgreSQL (PGlite) so the app runs locally with zero setup.
+ * It speaks real Postgres SQL, so moving to a managed Postgres later only changes this file.
+ * All timestamps are epoch milliseconds stored as double precision; money is integer paise.
+ */
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS people (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  friends jsonb NOT NULL DEFAULT '[]'::jsonb
+);
+CREATE TABLE IF NOT EXISTS pans (
+  id text PRIMARY KEY,
+  label text NOT NULL,
+  controller_id text NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  is_self boolean NOT NULL DEFAULT false
+);
+CREATE TABLE IF NOT EXISTS ipos (
+  id text PRIMARY KEY,
+  name text NOT NULL,
+  price_paise integer NOT NULL CHECK (price_paise >= 0),
+  lot_size integer NOT NULL CHECK (lot_size > 0),
+  splits_per_app integer NOT NULL CHECK (splits_per_app > 0),
+  policy text NOT NULL DEFAULT 'ROUND_ROBIN',
+  share_token text NOT NULL UNIQUE,
+  created_at double precision NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ipo_pan_unavailable (
+  ipo_id text NOT NULL REFERENCES ipos(id) ON DELETE CASCADE,
+  pan_id text NOT NULL REFERENCES pans(id) ON DELETE CASCADE,
+  PRIMARY KEY (ipo_id, pan_id)
+);
+CREATE TABLE IF NOT EXISTS requests (
+  ipo_id text NOT NULL REFERENCES ipos(id) ON DELETE CASCADE,
+  person_id text NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  splits integer NOT NULL CHECK (splits >= 0),
+  requested_at double precision NOT NULL,
+  PRIMARY KEY (ipo_id, person_id)
+);
+CREATE TABLE IF NOT EXISTS matchings (
+  id text PRIMARY KEY,
+  ipo_id text NOT NULL REFERENCES ipos(id) ON DELETE CASCADE,
+  version integer NOT NULL,
+  status text NOT NULL CHECK (status IN ('DRAFT','LOCKED','SUPERSEDED')),
+  input jsonb NOT NULL,
+  result jsonb NOT NULL,
+  created_at double precision NOT NULL,
+  locked_at double precision,
+  UNIQUE (ipo_id, version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_locked_per_ipo ON matchings (ipo_id) WHERE status = 'LOCKED';
+CREATE TABLE IF NOT EXISTS audit_log (
+  id bigserial PRIMARY KEY,
+  at double precision NOT NULL,
+  action text NOT NULL,
+  entity text NOT NULL,
+  detail jsonb NOT NULL DEFAULT '{}'::jsonb
+);
+ALTER TABLE ipos ADD COLUMN IF NOT EXISTS abbr text;
+CREATE UNIQUE INDEX IF NOT EXISTS ipos_abbr_unique ON ipos (upper(abbr));
+ALTER TABLE matchings ADD COLUMN IF NOT EXISTS group_base integer NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS settings (
+  key text PRIMARY KEY,
+  value text NOT NULL
+);
+INSERT INTO settings (key, value) VALUES ('next_group_number', '10') ON CONFLICT (key) DO NOTHING;
+CREATE TABLE IF NOT EXISTS admins (
+  username text PRIMARY KEY,
+  password_hash text NOT NULL,
+  created_at double precision NOT NULL
+);
+`;
+
+const g = globalThis as unknown as { __ipoDb?: Promise<PGlite> };
+
+async function init(): Promise<PGlite> {
+  const dir = process.env.DB_DIR ?? "./data/pgdata";
+  mkdirSync(dirname(dir), { recursive: true });
+  const db = new PGlite(dir);
+  await db.waitReady;
+  await db.exec(SCHEMA);
+  return db;
+}
+
+export function getDb(): Promise<PGlite> {
+  if (!g.__ipoDb) {
+    g.__ipoDb = init().catch((e) => {
+      g.__ipoDb = undefined; // don't cache a failed start
+      throw e;
+    });
+  }
+  return g.__ipoDb;
+}
+
+export async function q<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+  const db = await getDb();
+  const res = await db.query<T>(sql, params);
+  return res.rows;
+}
+
+export async function one<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T | undefined> {
+  return (await q<T>(sql, params))[0];
+}
+
+export async function audit(action: string, entity: string, detail: unknown = {}): Promise<void> {
+  await q("INSERT INTO audit_log (at, action, entity, detail) VALUES ($1,$2,$3,$4::jsonb)", [
+    Date.now(),
+    action,
+    entity,
+    JSON.stringify(detail),
+  ]);
+}
+
+export function newId(prefix: string): string {
+  return `${prefix}_${crypto.randomUUID().slice(0, 8)}`;
+}

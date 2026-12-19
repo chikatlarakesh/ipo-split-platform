@@ -1,0 +1,10 @@
+# Example friend lists (fictional names). Format: Name - {Friend, Friend}
+# Real lists go in apps/web/private/friends.txt (git-ignored) or are pasted on the People page.
+Asha - {Bala, Chitra}
+Bala - {Asha, Dev}
+Chitra - {Asha, Gita}
+Dev - {Bala, Esha}
+Esha - {Dev, Farhan}
+Farhan - {Esha, Gita}
+Gita - {Chitra, Hari}
+Hari - {Gita, Farhan}

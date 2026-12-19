@@ -1,0 +1,16 @@
+{
+  "iponame": "Demo Company",
+  "abbr": "DM",
+  "pricePaise": 42500,
+  "lotSize": 35,
+  "people": [
+    { "name": "Asha", "asks": 8, "extraPans": ["Asha_X1"] },
+    { "name": "Bala", "asks": 4 },
+    { "name": "Chitra", "asks": 5 },
+    { "name": "Dev", "asks": 4 },
+    { "name": "Esha", "asks": 0 },
+    { "name": "Farhan", "asks": 3 },
+    { "name": "Gita", "asks": 4 },
+    { "name": "Hari", "asks": 2 }
+  ]
+}

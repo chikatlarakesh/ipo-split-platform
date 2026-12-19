@@ -1,0 +1,216 @@
+import { notFound } from "next/navigation";
+import { formatPaise, type MatchingResult } from "@ipo/engine";
+import { MatchingView } from "@/components/matching-view";
+import { SwapTool } from "@/components/swap-tool";
+import {
+  generateMatching,
+  lockMatching,
+  reopenMatching,
+  saveRequests,
+  savePanAvailability,
+  setGroupLeader,
+  swapLots,
+  updateIpoMeta,
+  updateIpoPricing,
+} from "@/lib/actions";
+import { one, q } from "@/lib/db";
+import { buildGroupMeta } from "@/lib/group-meta";
+
+interface Ipo {
+  id: string; name: string; abbr: string | null; price_paise: number; lot_size: number; splits_per_app: number; policy: string; share_token: string;
+}
+interface MatchingRow { id: string; version: number; status: string; result: MatchingResult; created_at: number; group_base: number }
+
+export default async function IpoPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ swapError?: string }>;
+}) {
+  const { id } = await params;
+  const { swapError } = await searchParams;
+  const ipo = await one<Ipo>("SELECT * FROM ipos WHERE id=$1", [id]);
+  if (!ipo) notFound();
+
+  const people = await q<{ id: string; name: string }>("SELECT id, name FROM people ORDER BY name");
+  const pans = await q<{ id: string; label: string; controller_id: string; is_self: boolean }>(
+    "SELECT id, label, controller_id, is_self FROM pans ORDER BY label",
+  );
+  const off = new Set((await q<{ pan_id: string }>("SELECT pan_id FROM ipo_pan_unavailable WHERE ipo_id=$1", [id])).map((r) => r.pan_id));
+  const reqs = new Map(
+    (await q<{ person_id: string; splits: number }>("SELECT person_id, splits FROM requests WHERE ipo_id=$1", [id])).map((r) => [r.person_id, r.splits]),
+  );
+  const matchings = await q<MatchingRow>(
+    "SELECT id, version, status, result, created_at, group_base FROM matchings WHERE ipo_id=$1 ORDER BY version DESC",
+    [id],
+  );
+  const locked = matchings.find((m) => m.status === "LOCKED");
+  const shown = locked ?? matchings.find((m) => m.status === "DRAFT");
+  const names = Object.fromEntries(people.map((p) => [p.id, p.name]));
+  const panLabels = Object.fromEntries(pans.map((p) => [p.id, p.label]));
+
+  const lot = ipo.price_paise * ipo.lot_size;
+  const K = ipo.splits_per_app;
+  const nameOf = (pid: string) => names[pid] ?? pid;
+  const availPans = pans.filter((p) => !off.has(p.id));
+  const totalRequested = [...reqs.values()].reduce((a, b) => a + b, 0);
+  const abbr = ipo.abbr ?? "??";
+
+  const meta = shown
+    ? buildGroupMeta(abbr, shown.group_base, shown.result, pans.map((p) => ({ id: p.id, controllerId: p.controller_id, isSelf: p.is_self })), names)
+    : [];
+  const editable = shown?.status === "DRAFT";
+  const swapLotsList = shown
+    ? shown.result.groups.flatMap((g, gi) =>
+        g.apps.map((a, li) => ({
+          panId: a.panId,
+          title: `${meta[gi]?.code ?? g.id} · Lot ${li + 1} · ${panLabels[a.panId] ?? a.panId}`,
+          members: a.slots.map((s) => ({ personId: s, name: nameOf(s) })),
+        })),
+      )
+    : [];
+
+  return (
+    <div className="stack">
+      <h1>
+        {ipo.name} <span className="muted small">({abbr})</span>{" "}
+        <span className={locked ? "badge locked" : "badge"}>{locked ? "Matching locked" : "Open"}</span>
+      </h1>
+
+      <div className="cards">
+        <div className="card"><div className="muted small">Issue price</div><div className="big">{formatPaise(ipo.price_paise)}</div></div>
+        <div className="card"><div className="muted small">Lot ({ipo.lot_size} shares)</div><div className="big">{formatPaise(lot)}</div></div>
+        <div className="card"><div className="muted small">Split (1 of {K})</div><div className="big">{formatPaise(Math.floor(lot / K))}</div>
+          {lot % K ? <div className="muted small">remainder paise spread exactly</div> : null}</div>
+        <div className="card"><div className="muted small">Capacity / demand</div><div className="big">{availPans.length * K} / {totalRequested}</div><div className="muted small">{availPans.length} PAN accounts available</div></div>
+      </div>
+
+      <div className="card small">
+        Read-only link for everyone in the group: <span className="sharebox">/s/{ipo.share_token}</span>
+      </div>
+
+      <details className="card">
+        <summary><b>Edit IPO details</b></summary>
+        <form action={updateIpoMeta} className="row" style={{ marginTop: 10 }}>
+          <input type="hidden" name="ipoId" value={ipo.id} />
+          <label className="f">Company<input name="name" defaultValue={ipo.name} required /></label>
+          <label className="f">Company code (2 to 4 letters)<input name="abbr" defaultValue={abbr} required pattern="[A-Za-z]{2,4}" /></label>
+          <button className="secondary" type="submit">Save</button>
+        </form>
+        <form action={updateIpoPricing} className="row" style={{ marginTop: 10 }}>
+          <input type="hidden" name="ipoId" value={ipo.id} />
+          <label className="f">Issue price (₹)<input name="price" defaultValue={(ipo.price_paise / 100).toFixed(2)} required disabled={!!locked} /></label>
+          <label className="f">Shares per lot<input type="number" name="lotSize" defaultValue={ipo.lot_size} min={1} required disabled={!!locked} /></label>
+          <button className="secondary" type="submit" disabled={!!locked}>Update amounts</button>
+          <span className="muted small">Draft matchings are recalculated automatically. Locked ones must be reopened first.</span>
+        </form>
+      </details>
+
+      <h2>1. PAN accounts available for this IPO</h2>
+      <form action={savePanAvailability} className="card stack">
+        <input type="hidden" name="ipoId" value={ipo.id} />
+        {pans.length === 0 && <span className="muted">No PAN accounts yet. Add them under People &amp; PANs.</span>}
+        <div className="friends">
+          {pans.map((p) => (
+            <label key={p.id}>
+              <input type="checkbox" name="avail" value={p.id} defaultChecked={!off.has(p.id)} disabled={!!locked} />
+              {p.label} <span className="muted small">(held by {nameOf(p.controller_id)}{p.is_self ? "" : ", relation"})</span>
+            </label>
+          ))}
+        </div>
+        <div><button className="secondary" type="submit" disabled={!!locked}>Save availability</button></div>
+      </form>
+
+      <h2>2. Splits each person wants</h2>
+      <form action={saveRequests} className="stack">
+        <input type="hidden" name="ipoId" value={ipo.id} />
+        <table>
+          <thead>
+            <tr><th>Person</th><th className="num">PANs</th><th className="num">Guaranteed</th><th className="num">Splits wanted</th><th className="num">Amount</th></tr>
+          </thead>
+          <tbody>
+            {people.map((p) => {
+              const n = availPans.filter((x) => x.controller_id === p.id).length;
+              const want = reqs.get(p.id) ?? 0;
+              return (
+                <tr key={p.id}>
+                  <td>{p.name}</td>
+                  <td className="num">{n}</td>
+                  <td className="num">{n * K}</td>
+                  <td className="num"><input type="number" min={0} name={`splits_${p.id}`} defaultValue={want || ""} disabled={!!locked} /></td>
+                  <td className="num">{formatPaise(Math.floor((lot * want) / K))}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <div><button className="secondary" type="submit" disabled={!!locked}>Save requests</button></div>
+      </form>
+
+      <h2>3. Matching</h2>
+      <form action={generateMatching} className="row">
+        <input type="hidden" name="ipoId" value={ipo.id} />
+        <button type="submit" disabled={!!locked || totalRequested === 0}>{matchings.length ? "Re-run matching (new draft)" : "Generate matching"}</button>
+        {matchings.length > 0 && (
+          <span className="muted small">
+            Versions: {matchings.map((m) => `v${m.version} ${m.status.toLowerCase()}`).join(" · ")}. Re-running replaces the current draft and discards hand edits.
+          </span>
+        )}
+      </form>
+
+      {shown && (
+        <>
+          <div className="card row" style={{ justifyContent: "space-between" }}>
+            <div>
+              Showing <b>v{shown.version}</b> <span className={shown.status === "LOCKED" ? "badge locked" : "badge draft"}>{shown.status}</span>
+              <span className="muted small"> · groups numbered from {String(shown.group_base).padStart(3, "0")} · a draft changes nothing until you lock it</span>
+            </div>
+            {shown.status === "DRAFT" && (
+              <form action={lockMatching}>
+                <input type="hidden" name="matchingId" value={shown.id} />
+                <button type="submit">Approve &amp; lock</button>
+              </form>
+            )}
+            {shown.status === "LOCKED" && (
+              <form action={reopenMatching} className="row">
+                <input type="hidden" name="matchingId" value={shown.id} />
+                <input name="reason" placeholder="Reason for reopening" required minLength={5} />
+                <button className="danger" type="submit">Reopen to edit (audited)</button>
+              </form>
+            )}
+          </div>
+
+          {swapError && <div className="card" style={{ color: "#b42318" }}>Swap not done: {swapError}</div>}
+          {editable && <SwapTool matchingId={shown.id} lots={swapLotsList} action={swapLots} />}
+
+          <MatchingView
+            result={shown.result}
+            names={names}
+            panLabels={panLabels}
+            meta={meta}
+            groupExtra={
+              editable
+                ? (gi, groupId) => (
+                    <form action={setGroupLeader} className="row" style={{ marginTop: 10 }}>
+                      <input type="hidden" name="matchingId" value={shown.id} />
+                      <input type="hidden" name="groupId" value={groupId} />
+                      <label className="f">
+                        Change leader
+                        <select name="personId" defaultValue={shown.result.groups[gi].leaderId}>
+                          {shown.result.groups[gi].members.map((m) => (
+                            <option key={m.personId} value={m.personId}>{nameOf(m.personId)}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <button className="secondary" type="submit">Set leader</button>
+                    </form>
+                  )
+                : undefined
+            }
+          />
+        </>
+      )}
+    </div>
+  );
+}

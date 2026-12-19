@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.env
+*.log
+apps/web/.env.local
+apps/web/data/
+.next/
+apps/web/.admin-credentials.txt
+apps/web/private/

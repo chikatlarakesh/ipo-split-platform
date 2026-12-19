@@ -1,0 +1,12 @@
+{
+  "name": "ipo-split-platform",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": ["packages/*", "apps/*"],
+  "scripts": {
+    "test": "npm test -w @ipo/engine",
+    "typecheck": "npm run typecheck -w @ipo/engine && npm run typecheck -w @ipo/web",
+    "dev": "npm run dev -w @ipo/web",
+    "build": "npm run build -w @ipo/web"
+  }
+}
