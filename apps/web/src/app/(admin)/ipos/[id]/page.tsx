@@ -17,10 +17,11 @@ import {
   updateIpoPricing,
 } from "@/lib/actions";
 import { one, q } from "@/lib/db";
+import { formatCrores } from "@/lib/format";
 import { buildGroupMeta } from "@/lib/group-meta";
 
 interface Ipo {
-  id: string; name: string; abbr: string | null; price_paise: number; lot_size: number; splits_per_app: number; policy: string; share_token: string | null;
+  id: string; name: string; abbr: string | null; price_paise: number; lot_size: number; splits_per_app: number; policy: string; share_token: string | null; issue_size_cr: number | null;
 }
 interface MatchingRow { id: string; version: number; status: string; result: MatchingResult; created_at: number; group_base: number }
 
@@ -85,6 +86,7 @@ export default async function IpoPage({
       </h1>
 
       <div className="cards">
+        {ipo.issue_size_cr !== null && <div className="card"><div className="muted small">Issue size</div><div className="big">{formatCrores(ipo.issue_size_cr)}</div></div>}
         <div className="card"><div className="muted small">Issue price</div><div className="big">{formatPaise(ipo.price_paise)}</div></div>
         <div className="card"><div className="muted small">Lot ({ipo.lot_size} shares)</div><div className="big">{formatPaise(lot)}</div></div>
         <div className="card"><div className="muted small">Split (1 of {K})</div><div className="big">{formatPaise(Math.floor(lot / K))}</div>
@@ -110,6 +112,7 @@ export default async function IpoPage({
           <input type="hidden" name="ipoId" value={ipo.id} />
           <label className="f">Company<input name="name" defaultValue={ipo.name} required /></label>
           <label className="f">Company code (2 to 4 letters)<input name="abbr" defaultValue={abbr} required pattern="[A-Za-z]{2,4}" /></label>
+          <label className="f">Issue size (₹ Cr)<input name="issueSize" defaultValue={ipo.issue_size_cr ?? ""} placeholder="1957.50" inputMode="decimal" /></label>
           <Submit className="secondary">Save</Submit>
         </form>
         <form action={updateIpoPricing} className="row" style={{ marginTop: 10 }}>

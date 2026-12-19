@@ -18,7 +18,7 @@ Stop the dev server before running `npm run build`; both use `apps/web/.next` an
 ## Flow for each new IPO
 Your people, PAN labels and friend lists persist between IPOs. Do not use **Replace all data** (it erases everything).
 1. **People & PANs** – only if something changed: add people and PAN labels (own / relation), or paste updated friend lists.
-2. **Create an IPO** (dashboard) – company, 2 to 4 letter company code (unique), issue price, shares per lot, splits per lot, shortage policy.
+2. **Create an IPO** (dashboard) – company, 2 to 4 letter company code (unique), optional issue size in crores (shown as e.g. ₹1,957.50 Cr), issue price, shares per lot, splits per lot, shortage policy.
 3. On the IPO page: untick PAN accounts that cannot be used, enter each person's fixed splits and **Save requests**, then **Generate matching** (a draft).
 4. Review the draft; swap people, change leaders. Re-running the matching discards hand edits, so edit last.
 5. **Approve & lock**. Groups take the next free numbers and a read-only link appears.

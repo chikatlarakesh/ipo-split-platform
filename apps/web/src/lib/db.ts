@@ -72,6 +72,7 @@ CREATE TABLE IF NOT EXISTS admins (
   password_hash text NOT NULL,
   created_at double precision NOT NULL
 );
+ALTER TABLE ipos ADD COLUMN IF NOT EXISTS issue_size_cr double precision;
 -- the public read-only link exists only while an IPO's matching is locked
 ALTER TABLE ipos ALTER COLUMN share_token DROP NOT NULL;
 UPDATE ipos SET share_token = NULL

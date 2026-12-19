@@ -5,6 +5,7 @@ import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { recompute, runMatching, parseFriends, parseRupees, setLeader, swapSlots, type EngineInput, type MatchingResult, type ShortagePolicy } from "@ipo/engine";
+import { parseCrores } from "./format";
 import { changeCredentials, checkLogin, endSession, requireAdmin, startSession } from "./auth";
 import { audit, newId, one, q } from "./db";
 
@@ -80,10 +81,11 @@ export async function createIpo(formData: FormData): Promise<void> {
   if (!POLICIES.includes(policy)) throw new Error("Invalid shortage policy");
   const abbr = (str(formData, "abbr") || name.replace(/[^A-Za-z]/g, "").slice(0, 2)).toUpperCase();
   await assertAbbr(abbr, "");
+  const issueSizeCr = parseCrores(str(formData, "issueSize"));
   const id = newId("ipo");
   await q(
-    "INSERT INTO ipos (id, name, abbr, price_paise, lot_size, splits_per_app, policy, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
-    [id, name, abbr, price, lotSize, splits, policy, Date.now()],
+    "INSERT INTO ipos (id, name, abbr, price_paise, lot_size, splits_per_app, policy, issue_size_cr, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+    [id, name, abbr, price, lotSize, splits, policy, issueSizeCr, Date.now()],
   );
   await audit("ipo.create", id, { name, abbr, price, lotSize, splits, policy });
   redirect(`/ipos/${id}`);
@@ -390,8 +392,9 @@ export async function updateIpoMeta(formData: FormData): Promise<void> {
   const abbr = str(formData, "abbr").toUpperCase();
   if (!name) throw new Error("IPO name is required");
   await assertAbbr(abbr, ipoId);
-  await q("UPDATE ipos SET name=$2, abbr=$3 WHERE id=$1", [ipoId, name, abbr]);
-  await audit("ipo.meta", ipoId, { name, abbr });
+  const issueSizeCr = parseCrores(str(formData, "issueSize"));
+  await q("UPDATE ipos SET name=$2, abbr=$3, issue_size_cr=$4 WHERE id=$1", [ipoId, name, abbr, issueSizeCr]);
+  await audit("ipo.meta", ipoId, { name, abbr, issueSizeCr });
   revalidatePath("/", "layout");
 }
 

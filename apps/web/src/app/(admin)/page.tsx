@@ -3,11 +3,13 @@ import Link from "next/link";
 import { formatPaise } from "@ipo/engine";
 import { createIpo, loadDemoData, setNextGroupNumber } from "@/lib/actions";
 import { one, q } from "@/lib/db";
+import { formatCrores } from "@/lib/format";
 
 interface IpoRow {
   id: string;
   name: string;
   price_paise: number;
+  issue_size_cr: number | null;
   lot_size: number;
   splits_per_app: number;
   locked: boolean;
@@ -15,7 +17,7 @@ interface IpoRow {
 
 export default async function Dashboard() {
   const ipos = await q<IpoRow>(
-    `SELECT i.id, i.name, i.price_paise, i.lot_size, i.splits_per_app,
+    `SELECT i.id, i.name, i.price_paise, i.issue_size_cr, i.lot_size, i.splits_per_app,
             EXISTS (SELECT 1 FROM matchings m WHERE m.ipo_id = i.id AND m.status='LOCKED') AS locked
      FROM ipos i ORDER BY i.created_at DESC`,
   );
@@ -31,6 +33,7 @@ export default async function Dashboard() {
           <thead>
             <tr>
               <th>IPO</th>
+              <th className="num">Issue size</th>
               <th className="num">Price</th>
               <th className="num">Lot size</th>
               <th className="num">Lot cost</th>
@@ -44,6 +47,7 @@ export default async function Dashboard() {
               return (
                 <tr key={i.id}>
                   <td><Link href={`/ipos/${i.id}`}>{i.name}</Link></td>
+                  <td className="num">{i.issue_size_cr === null ? "" : formatCrores(i.issue_size_cr)}</td>
                   <td className="num">{formatPaise(i.price_paise)}</td>
                   <td className="num">{i.lot_size}</td>
                   <td className="num">{formatPaise(lot)}</td>
@@ -80,6 +84,7 @@ export default async function Dashboard() {
       <form action={createIpo} className="card row">
         <label className="f">Company<input name="name" required placeholder="e.g. Carlsberg India" /></label>
         <label className="f">Company code (2 to 4 letters)<input name="abbr" placeholder="CB" pattern="[A-Za-z]{2,4}" /></label>
+        <label className="f">Issue size (₹ Cr, optional)<input name="issueSize" placeholder="1957.50" inputMode="decimal" /></label>
         <label className="f">Issue price (₹)<input name="price" required placeholder="425.00" inputMode="decimal" /></label>
         <label className="f">Shares per lot<input type="number" name="lotSize" required min={1} defaultValue={35} /></label>
         <label className="f">Splits per lot<input type="number" name="splitsPerApp" required min={1} defaultValue={4} /></label>

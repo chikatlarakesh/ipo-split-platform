@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { formatPaise, type MatchingResult } from "@ipo/engine";
 import { MatchingView } from "@/components/matching-view";
 import { one, q } from "@/lib/db";
+import { formatCrores } from "@/lib/format";
 import { buildGroupMeta } from "@/lib/group-meta";
 
 export const dynamic = "force-dynamic";
@@ -9,8 +10,8 @@ export const dynamic = "force-dynamic";
 /** Public, read-only transparency page. Shows names, lots and amounts; never PAN numbers or bank details (none are stored). */
 export default async function SharedIpo({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const ipo = await one<{ id: string; name: string; abbr: string | null; price_paise: number; lot_size: number; splits_per_app: number }>(
-    "SELECT id, name, abbr, price_paise, lot_size, splits_per_app FROM ipos WHERE share_token=$1",
+  const ipo = await one<{ id: string; name: string; abbr: string | null; issue_size_cr: number | null; price_paise: number; lot_size: number; splits_per_app: number }>(
+    "SELECT id, name, abbr, issue_size_cr, price_paise, lot_size, splits_per_app FROM ipos WHERE share_token=$1",
     [token],
   );
   if (!ipo || token.length < 16) notFound(); // unknown or revoked link
@@ -31,7 +32,7 @@ export default async function SharedIpo({ params }: { params: Promise<{ token: s
     <div className="wrap stack">
       <h1>{ipo.name}</h1>
       <div className="muted">
-        Lot {formatPaise(lot)} · {ipo.splits_per_app} splits of {formatPaise(Math.floor(lot / ipo.splits_per_app))} each
+        {ipo.issue_size_cr !== null && <>Issue size {formatCrores(ipo.issue_size_cr)} · </>}Lot {formatPaise(lot)} · {ipo.splits_per_app} splits of {formatPaise(Math.floor(lot / ipo.splits_per_app))} each
       </div>
       {!m ? (
         <p className="muted">The arrangement has not been generated yet.</p>
