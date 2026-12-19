@@ -35,6 +35,7 @@ export async function addPerson(formData: FormData): Promise<void> {
   await requireAdmin();
   const name = str(formData, "name");
   if (!name) throw new Error("Name is required");
+  if (await one("SELECT 1 FROM people WHERE lower(trim(name))=lower($1)", [name])) redirect(`/people?error=${encodeURIComponent(`"${name}" already exists`)}`);
   const id = newId("p");
   await q("INSERT INTO people (id, name) VALUES ($1,$2)", [id, name]);
   if (formData.get("hasPan") === "on") {
@@ -42,6 +43,7 @@ export async function addPerson(formData: FormData): Promise<void> {
   }
   await audit("person.add", id, { name });
   revalidatePath("/people");
+  redirect(`/people?p=${id}`);
 }
 
 export async function addPan(formData: FormData): Promise<void> {
@@ -50,6 +52,7 @@ export async function addPan(formData: FormData): Promise<void> {
   const label = str(formData, "label");
   const isSelf = str(formData, "kind") === "self";
   if (!label) throw new Error("Label is required");
+  if (await one("SELECT 1 FROM pans WHERE lower(trim(label))=lower($1)", [label])) redirect(`/people?p=${controllerId}&error=${encodeURIComponent(`PAN label "${label}" already exists`)}`);
   const id = newId("pan");
   await q("INSERT INTO pans (id, label, controller_id, is_self) VALUES ($1,$2,$3,$4)", [id, label, controllerId, isSelf]);
   await audit("pan.add", id, { label, controllerId, isSelf });
@@ -79,8 +82,8 @@ export async function createIpo(formData: FormData): Promise<void> {
   await assertAbbr(abbr, "");
   const id = newId("ipo");
   await q(
-    "INSERT INTO ipos (id, name, abbr, price_paise, lot_size, splits_per_app, policy, share_token, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
-    [id, name, abbr, price, lotSize, splits, policy, crypto.randomUUID().replaceAll("-", ""), Date.now()],
+    "INSERT INTO ipos (id, name, abbr, price_paise, lot_size, splits_per_app, policy, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)",
+    [id, name, abbr, price, lotSize, splits, policy, Date.now()],
   );
   await audit("ipo.create", id, { name, abbr, price, lotSize, splits, policy });
   redirect(`/ipos/${id}`);
@@ -212,8 +215,8 @@ export async function loadDemoData(formData: FormData): Promise<void> {
   await applyFriendsText(friendsText);
   const ipoId = newId("ipo");
   await q(
-    "INSERT INTO ipos (id, name, abbr, price_paise, lot_size, splits_per_app, policy, share_token, created_at) VALUES ($1,$2,$3,$4,$5,4,'ROUND_ROBIN',$6,$7)",
-    [ipoId, data.iponame, data.abbr, data.pricePaise, data.lotSize, crypto.randomUUID().replaceAll("-", ""), Date.now()],
+    "INSERT INTO ipos (id, name, abbr, price_paise, lot_size, splits_per_app, policy, created_at) VALUES ($1,$2,$3,$4,$5,4,'ROUND_ROBIN',$6)",
+    [ipoId, data.iponame, data.abbr, data.pricePaise, data.lotSize, Date.now()],
   );
   let t = Date.now();
   for (const d of data.people) {
@@ -298,6 +301,9 @@ export async function lockMatching(formData: FormData): Promise<void> {
     await q("UPDATE settings SET value=$1 WHERE key='next_group_number'", [String(base + m.result.groups.length)]);
   }
   await q("UPDATE matchings SET status='LOCKED', locked_at=COALESCE(locked_at,$2), group_base=$3 WHERE id=$1", [id, Date.now(), base]);
+  // Locking publishes a read-only link. It stays valid until the matching is reopened, which revokes it.
+  const token = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "");
+  await q("UPDATE ipos SET share_token=$2 WHERE id=$1", [m.ipo_id, token]);
   await audit("matching.lock", id, { ipoId: m.ipo_id, firstGroupNumber: base, groups: m.result.groups.length });
   revalidatePath(`/ipos/${m.ipo_id}`);
 }
@@ -310,6 +316,7 @@ export async function reopenMatching(formData: FormData): Promise<void> {
   const m = await one<{ ipo_id: string; status: string }>("SELECT ipo_id, status FROM matchings WHERE id=$1", [id]);
   if (!m || m.status !== "LOCKED") throw new Error("Matching is not locked");
   await q("UPDATE matchings SET status='DRAFT' WHERE id=$1", [id]); // editable again; keeps its group numbers
+  await q("UPDATE ipos SET share_token=NULL WHERE id=$1", [m.ipo_id]); // revoke the public link
   await audit("matching.reopen", id, { ipoId: m.ipo_id, reason });
   revalidatePath(`/ipos/${m.ipo_id}`);
 }
@@ -359,6 +366,7 @@ export async function renamePerson(formData: FormData): Promise<void> {
   const id = str(formData, "personId");
   const name = str(formData, "name");
   if (!name) throw new Error("Name is required");
+  if (await one("SELECT 1 FROM people WHERE lower(trim(name))=lower($1) AND id<>$2", [name, id])) redirect(`/people?p=${id}&error=${encodeURIComponent(`"${name}" already exists`)}`);
   await q("UPDATE people SET name=$2 WHERE id=$1", [id, name]);
   await audit("person.rename", id, { name });
   revalidatePath("/", "layout");
@@ -369,6 +377,7 @@ export async function renamePan(formData: FormData): Promise<void> {
   const id = str(formData, "panId");
   const label = str(formData, "label");
   if (!label) throw new Error("Label is required");
+  if (await one("SELECT 1 FROM pans WHERE lower(trim(label))=lower($1) AND id<>$2", [label, id])) redirect(`/people?error=${encodeURIComponent(`PAN label "${label}" already exists`)}`);
   await q("UPDATE pans SET label=$2 WHERE id=$1", [id, label]);
   await audit("pan.rename", id, { label });
   revalidatePath("/", "layout");

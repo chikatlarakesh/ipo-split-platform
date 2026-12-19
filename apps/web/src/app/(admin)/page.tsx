@@ -1,3 +1,4 @@
+import { Submit } from "@/components/submit-button";
 import Link from "next/link";
 import { formatPaise } from "@ipo/engine";
 import { createIpo, loadDemoData, setNextGroupNumber } from "@/lib/actions";
@@ -64,7 +65,7 @@ export default async function Dashboard() {
         <div className="row">
           <label className="f">Group file (.json)<input type="file" name="groupFile" accept=".json,application/json" /></label>
           <label className="f">Friends file (.txt)<input type="file" name="friendsFile" accept=".txt,text/plain" /></label>
-          <button className="secondary" type="submit">Replace all data</button>
+          <Submit className="secondary">Replace all data</Submit>
         </div>
       </form>
 
@@ -72,7 +73,7 @@ export default async function Dashboard() {
         <label className="f">Next group number (remembered across IPOs)
           <input type="number" name="next" min={1} max={999} defaultValue={nextNum} required />
         </label>
-        <button className="secondary" type="submit">Save</button>
+        <Submit className="secondary">Save</Submit>
       </form>
 
       <h2>Create an IPO</h2>
@@ -89,7 +90,7 @@ export default async function Dashboard() {
             <option value="PROPORTIONAL">Proportional</option>
           </select>
         </label>
-        <button type="submit">Create IPO</button>
+        <Submit>Create IPO</Submit>
       </form>
     </div>
   );

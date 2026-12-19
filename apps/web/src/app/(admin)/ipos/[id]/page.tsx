@@ -1,4 +1,7 @@
+import { Submit } from "@/components/submit-button";
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
+import { CopyLink } from "@/components/copy-link";
 import { formatPaise, type MatchingResult } from "@ipo/engine";
 import { MatchingView } from "@/components/matching-view";
 import { SwapTool } from "@/components/swap-tool";
@@ -17,7 +20,7 @@ import { one, q } from "@/lib/db";
 import { buildGroupMeta } from "@/lib/group-meta";
 
 interface Ipo {
-  id: string; name: string; abbr: string | null; price_paise: number; lot_size: number; splits_per_app: number; policy: string; share_token: string;
+  id: string; name: string; abbr: string | null; price_paise: number; lot_size: number; splits_per_app: number; policy: string; share_token: string | null;
 }
 interface MatchingRow { id: string; version: number; status: string; result: MatchingResult; created_at: number; group_base: number }
 
@@ -30,6 +33,9 @@ export default async function IpoPage({
 }) {
   const { id } = await params;
   const { swapError } = await searchParams;
+  const h = await headers();
+  const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
+  const origin = `${h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
   const ipo = await one<Ipo>("SELECT * FROM ipos WHERE id=$1", [id]);
   if (!ipo) notFound();
 
@@ -86,8 +92,16 @@ export default async function IpoPage({
         <div className="card"><div className="muted small">Capacity / demand</div><div className="big">{availPans.length * K} / {totalRequested}</div><div className="muted small">{availPans.length} PAN accounts available</div></div>
       </div>
 
-      <div className="card small">
-        Read-only link for everyone in the group: <span className="sharebox">/s/{ipo.share_token}</span>
+      <div className="card small stack">
+        {locked && ipo.share_token ? (
+          <>
+            <b>Read-only link for everyone in the group</b>
+            <CopyLink url={`${origin}/s/${ipo.share_token}`} />
+            <span className="muted">Works until you reopen this matching; reopening revokes it, and locking again creates a new link.</span>
+          </>
+        ) : (
+          <span className="muted">No public link yet. Locking the matching creates a read-only link; reopening it revokes the link.</span>
+        )}
       </div>
 
       <details className="card">
@@ -96,13 +110,13 @@ export default async function IpoPage({
           <input type="hidden" name="ipoId" value={ipo.id} />
           <label className="f">Company<input name="name" defaultValue={ipo.name} required /></label>
           <label className="f">Company code (2 to 4 letters)<input name="abbr" defaultValue={abbr} required pattern="[A-Za-z]{2,4}" /></label>
-          <button className="secondary" type="submit">Save</button>
+          <Submit className="secondary">Save</Submit>
         </form>
         <form action={updateIpoPricing} className="row" style={{ marginTop: 10 }}>
           <input type="hidden" name="ipoId" value={ipo.id} />
           <label className="f">Issue price (₹)<input name="price" defaultValue={(ipo.price_paise / 100).toFixed(2)} required disabled={!!locked} /></label>
           <label className="f">Shares per lot<input type="number" name="lotSize" defaultValue={ipo.lot_size} min={1} required disabled={!!locked} /></label>
-          <button className="secondary" type="submit" disabled={!!locked}>Update amounts</button>
+          <Submit className="secondary" disabled={!!locked}>Update amounts</Submit>
           <span className="muted small">Draft matchings are recalculated automatically. Locked ones must be reopened first.</span>
         </form>
       </details>
@@ -119,7 +133,7 @@ export default async function IpoPage({
             </label>
           ))}
         </div>
-        <div><button className="secondary" type="submit" disabled={!!locked}>Save availability</button></div>
+        <div><Submit className="secondary" disabled={!!locked}>Save availability</Submit></div>
       </form>
 
       <h2>2. Splits each person wants</h2>
@@ -145,13 +159,13 @@ export default async function IpoPage({
             })}
           </tbody>
         </table>
-        <div><button className="secondary" type="submit" disabled={!!locked}>Save requests</button></div>
+        <div><Submit className="secondary" disabled={!!locked}>Save requests</Submit></div>
       </form>
 
       <h2>3. Matching</h2>
       <form action={generateMatching} className="row">
         <input type="hidden" name="ipoId" value={ipo.id} />
-        <button type="submit" disabled={!!locked || totalRequested === 0}>{matchings.length ? "Re-run matching (new draft)" : "Generate matching"}</button>
+        <Submit disabled={!!locked || totalRequested === 0}>{matchings.length ? "Re-run matching (new draft)" : "Generate matching"}</Submit>
         {matchings.length > 0 && (
           <span className="muted small">
             Versions: {matchings.map((m) => `v${m.version} ${m.status.toLowerCase()}`).join(" · ")}. Re-running replaces the current draft and discards hand edits.
@@ -169,14 +183,14 @@ export default async function IpoPage({
             {shown.status === "DRAFT" && (
               <form action={lockMatching}>
                 <input type="hidden" name="matchingId" value={shown.id} />
-                <button type="submit">Approve &amp; lock</button>
+                <Submit>Approve &amp; lock</Submit>
               </form>
             )}
             {shown.status === "LOCKED" && (
               <form action={reopenMatching} className="row">
                 <input type="hidden" name="matchingId" value={shown.id} />
                 <input name="reason" placeholder="Reason for reopening" required minLength={5} />
-                <button className="danger" type="submit">Reopen to edit (audited)</button>
+                <Submit className="danger">Reopen to edit (audited)</Submit>
               </form>
             )}
           </div>
@@ -203,7 +217,7 @@ export default async function IpoPage({
                           ))}
                         </select>
                       </label>
-                      <button className="secondary" type="submit">Set leader</button>
+                      <Submit className="secondary">Set leader</Submit>
                     </form>
                   )
                 : undefined

@@ -1,3 +1,4 @@
+import { Submit } from "@/components/submit-button";
 import { login } from "@/lib/actions";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -15,7 +16,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <input type="password" name="password" required autoComplete="current-password" />
         </label>
         {error && <div className="muted" style={{ color: "#b42318" }}>Wrong username or password.</div>}
-        <button type="submit">Sign in</button>
+        <Submit>Sign in</Submit>
       </form>
     </div>
   );

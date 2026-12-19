@@ -1,5 +1,6 @@
 "use client";
 
+import { Submit } from "@/components/submit-button";
 import { useState } from "react";
 
 export interface SwapLot {
@@ -78,9 +79,9 @@ export function SwapTool({
             </option>
           ))}
         </select>
-        <button type="submit" disabled={!ready}>
+        <Submit disabled={!ready}>
           Swap
-        </button>
+        </Submit>
       </div>
       <label className="small" style={{ display: "flex", gap: 6, alignItems: "center" }}>
         <input type="checkbox" name="allowOver" style={{ width: "auto" }} /> allow more people than the group limit

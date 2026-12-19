@@ -1,3 +1,4 @@
+import { Submit } from "@/components/submit-button";
 import { changeAdminCredentials } from "@/lib/actions";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
@@ -12,7 +13,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <label className="f">Current password<input type="password" name="currentPassword" required autoComplete="current-password" /></label>
         <label className="f">New username<input name="newUsername" required defaultValue="admin" autoComplete="username" /></label>
         <label className="f">New password (min 8 characters)<input type="password" name="newPassword" required minLength={8} autoComplete="new-password" /></label>
-        <div><button type="submit">Save credentials</button></div>
+        <div><Submit>Save credentials</Submit></div>
       </form>
     </div>
   );

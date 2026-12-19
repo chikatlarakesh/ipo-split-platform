@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS ipos (
   lot_size integer NOT NULL CHECK (lot_size > 0),
   splits_per_app integer NOT NULL CHECK (splits_per_app > 0),
   policy text NOT NULL DEFAULT 'ROUND_ROBIN',
-  share_token text NOT NULL UNIQUE,
+  share_token text UNIQUE,
   created_at double precision NOT NULL
 );
 CREATE TABLE IF NOT EXISTS ipo_pan_unavailable (
@@ -72,6 +72,11 @@ CREATE TABLE IF NOT EXISTS admins (
   password_hash text NOT NULL,
   created_at double precision NOT NULL
 );
+-- the public read-only link exists only while an IPO's matching is locked
+ALTER TABLE ipos ALTER COLUMN share_token DROP NOT NULL;
+UPDATE ipos SET share_token = NULL
+  WHERE share_token IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM matchings m WHERE m.ipo_id = ipos.id AND m.status = 'LOCKED');
 `;
 
 type Runner = { query: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }> };

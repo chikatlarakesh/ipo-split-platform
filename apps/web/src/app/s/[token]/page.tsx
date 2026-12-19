@@ -13,10 +13,10 @@ export default async function SharedIpo({ params }: { params: Promise<{ token: s
     "SELECT id, name, abbr, price_paise, lot_size, splits_per_app FROM ipos WHERE share_token=$1",
     [token],
   );
-  if (!ipo) notFound();
+  if (!ipo || token.length < 16) notFound(); // unknown or revoked link
   const m = await one<{ version: number; status: string; result: MatchingResult; group_base: number }>(
     `SELECT version, status, result, group_base FROM matchings
-     WHERE ipo_id=$1 AND status IN ('LOCKED','DRAFT') ORDER BY (status='LOCKED') DESC, version DESC LIMIT 1`,
+     WHERE ipo_id=$1 AND status='LOCKED' ORDER BY version DESC LIMIT 1`,
     [ipo.id],
   );
   const people = await q<{ id: string; name: string }>("SELECT id, name FROM people");
