@@ -1,6 +1,5 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import { PGlite } from "@electric-sql/pglite";
 
 /**
  * Embedded PostgreSQL (PGlite) so the app runs locally with zero setup.
@@ -75,18 +74,31 @@ CREATE TABLE IF NOT EXISTS admins (
 );
 `;
 
-const g = globalThis as unknown as { __ipoDb?: Promise<PGlite> };
+type Runner = { query: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }> };
+const g = globalThis as unknown as { __ipoDb?: Promise<Runner> };
 
-async function init(): Promise<PGlite> {
+/**
+ * DATABASE_URL set (hosted Postgres such as Neon)  -> real Postgres.
+ * Otherwise                                         -> embedded PGlite files on disk (local use).
+ */
+async function init(): Promise<Runner> {
+  const url = process.env.DATABASE_URL;
+  if (url) {
+    const { Pool } = await import("pg");
+    const pool = new Pool({ connectionString: url, max: 3, ssl: { rejectUnauthorized: false } });
+    await pool.query(SCHEMA);
+    return pool as unknown as Runner;
+  }
+  const { PGlite } = await import("@electric-sql/pglite");
   const dir = process.env.DB_DIR ?? "./data/pgdata";
   mkdirSync(dirname(dir), { recursive: true });
   const db = new PGlite(dir);
   await db.waitReady;
   await db.exec(SCHEMA);
-  return db;
+  return db as unknown as Runner;
 }
 
-export function getDb(): Promise<PGlite> {
+export function getDb(): Promise<Runner> {
   if (!g.__ipoDb) {
     g.__ipoDb = init().catch((e) => {
       g.__ipoDb = undefined; // don't cache a failed start
@@ -98,10 +110,9 @@ export function getDb(): Promise<PGlite> {
 
 export async function q<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
   const db = await getDb();
-  const res = await db.query<T>(sql, params);
-  return res.rows;
+  const res = await db.query(sql, params);
+  return res.rows as T[];
 }
-
 export async function one<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T | undefined> {
   return (await q<T>(sql, params))[0];
 }
