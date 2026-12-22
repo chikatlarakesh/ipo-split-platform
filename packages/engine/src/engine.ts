@@ -5,7 +5,7 @@ import { splitSlots } from "./money";
 import { assignAppsToGroups, chooseLeaders, composeGroups } from "./compose";
 import { assignPeopleToGroups, formGroups, groupSizes } from "./groups";
 import { computeBalances, DEFAULT_LIMITS, limitViolations, planTransfers } from "./settlement";
-import type { EngineInput, MatchingResult, PaymentLimits, GroupResult } from "./types";
+import type { EngineInput, MatchingResult, PaymentLimits, GroupResult, PanAccount } from "./types";
 
 function validateInput(input: EngineInput): void {
   const K = input.splitsPerApp;
@@ -41,7 +41,12 @@ export function runMatching(input: EngineInput): MatchingResult {
   const slotAmounts = splitSlots(input.lotPaise ?? K, K);
   const limits: PaymentLimits = { ...DEFAULT_LIMITS, ...input.limits };
 
-  const al = allocate(input);
+  // With fewer investors than splits-per-lot no lot can hold all-different people. Instead of waitlisting
+  // everything, fall back to letting a person hold several slots in one lot (flagged on the result).
+  const investorCount = input.requests.filter((r) => r.splits > 0).length;
+  const requestedTotal = input.requests.reduce((s, r) => s + r.splits, 0);
+  const repeat = investorCount < K && requestedTotal >= K;
+  const al = allocate(input, { allowRepeat: repeat });
   const allocMap = new Map(al.rows.map((r) => [r.personId, r.allocated]));
   const panById = new Map(input.pans.map((p) => [p.id, p]));
   const activePans = al.activePanIds.map((id) => panById.get(id)!);
@@ -50,7 +55,12 @@ export function runMatching(input: EngineInput): MatchingResult {
   let relaxed = false;
   const extraNotes: string[] = [];
   let groupStates: AppState[][] = [];
-  if (activePans.length > 0) {
+  if (repeat && activePans.length > 0) {
+    groupStates = dealRepeated(activePans, allocMap, groupSizes(activePans.length));
+    extraNotes.push(
+      `Only ${investorCount} investor(s) requested splits, fewer than the ${K} needed for all-different people in a lot, so some people hold more than one split in the same lot.`,
+    );
+  } else if (activePans.length > 0) {
     const sizes = groupSizes(activePans.length);
     const comp = composeGroups(allocMap, sizes, K, limit, aff);
     let groupPans: typeof activePans[];
@@ -132,13 +142,11 @@ export function runMatching(input: EngineInput): MatchingResult {
   const notes = [...al.notes, ...extraNotes];
   let morePansNeeded = al.morePansNeeded;
   if (al.unmetSplits > 0) {
-    const investors = al.rows.filter((r) => r.requested > 0).length;
     const spare = al.inactivePanIds.length;
-    if (al.activePanIds.length === 0 && investors < K) {
-      // Every lot needs K different people, so fewer than K investors can never fill one.
+    if (al.activePanIds.length === 0 && requestedTotal < K) {
       morePansNeeded = 0;
       notes.push(
-        `${al.unmetSplits} split(s) waitlisted: each lot needs ${K} different people but only ${investors} ${investors === 1 ? "person has" : "people have"} requested splits. Add at least ${K - investors} more investor(s) with a split request (they do not need a PAN account).`,
+        `${al.unmetSplits} split(s) waitlisted: a lot has ${K} splits but only ${requestedTotal} split(s) were requested in total. More requested splits are needed, not more PANs.`,
       );
     } else if (spare > 0) {
       // PANs are not the bottleneck; the leftover cannot fill another whole lot.
@@ -183,5 +191,22 @@ export function runMatching(input: EngineInput): MatchingResult {
       limitViolations: limitViolations(transfers, limits),
     },
     notes,
+    ...(repeat && activePans.length > 0 ? { repeatedSlots: true } : {}),
   };
+}
+
+/** Deal each person's splits round-robin over the lots (person by person) so repeats inside a lot stay minimal. */
+function dealRepeated(apps: PanAccount[], alloc: Map<string, number>, sizes: number[]): AppState[][] {
+  const states: AppState[] = apps.map((a) => ({ panId: a.id, controllerId: a.controllerId, isSelf: a.isSelf, members: [] }));
+  let i = 0;
+  for (const [id, n] of [...alloc.entries()].filter(([, v]) => v > 0).sort(([a], [b]) => a.localeCompare(b))) {
+    for (let k = 0; k < n; k++) states[i++ % states.length].members.push(id);
+  }
+  const out: AppState[][] = [];
+  let at = 0;
+  for (const size of sizes) {
+    out.push(states.slice(at, at + size));
+    at += size;
+  }
+  return out;
 }

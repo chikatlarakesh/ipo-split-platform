@@ -26,7 +26,7 @@ interface Req {
  *  3. A person can hold at most one split per application, so never more than the number of active apps.
  *  4. Only whole applications are filled; the odd remainder is waitlisted (lowest priority first).
  */
-export function allocate(input: EngineInput): AllocationResult {
+export function allocate(input: EngineInput, opts: { allowRepeat?: boolean } = {}): AllocationResult {
   const K = input.splitsPerApp;
   const policy: ShortagePolicy = input.shortagePolicy ?? "ROUND_ROBIN";
   const notes: string[] = [];
@@ -92,9 +92,9 @@ export function allocate(input: EngineInput): AllocationResult {
     return { alloc, guar, total, trimmedGuarantee };
   };
 
-  let capPerson = nApps;
+  let capPerson = opts.allowRepeat ? Number.MAX_SAFE_INTEGER : nApps;
   let res = compute(capPerson);
-  for (;;) {
+  for (; !opts.allowRepeat; ) {
     const nAct = Math.floor(res.total / K);
     const maxAlloc = Math.max(0, ...res.alloc.values());
     if (maxAlloc <= nAct) break;

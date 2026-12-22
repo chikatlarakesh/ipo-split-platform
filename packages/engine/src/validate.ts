@@ -14,7 +14,7 @@ export function checkInvariants(input: EngineInput, result: MatchingResult): str
       if (seenPans.has(app.panId)) errs.push(`PAN account ${app.panId} appears twice`);
       seenPans.add(app.panId);
       if (app.slots.length !== K) errs.push(`${app.panId} has ${app.slots.length} slots, expected ${K}`);
-      if (new Set(app.slots).size !== app.slots.length) errs.push(`${app.panId} has a person in two slots`);
+      if (!result.repeatedSlots && new Set(app.slots).size !== app.slots.length) errs.push(`${app.panId} has a person in two slots`);
       const sum = app.slotAmountsPaise.reduce((a, b) => a + b, 0);
       if (sum !== lot) errs.push(`${app.panId} slot amounts sum to ${sum}, expected ${lot}`);
       amountSum += sum;
