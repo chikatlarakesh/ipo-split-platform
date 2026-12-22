@@ -130,10 +130,27 @@ export function runMatching(input: EngineInput): MatchingResult {
 
   const requested = al.rows.reduce((s, r) => s + r.requested, 0);
   const notes = [...al.notes, ...extraNotes];
+  let morePansNeeded = al.morePansNeeded;
   if (al.unmetSplits > 0) {
-    notes.push(
-      `${al.unmetSplits} split(s) waitlisted. About ${al.morePansNeeded} more PAN account(s) would be needed to serve them.`,
-    );
+    const investors = al.rows.filter((r) => r.requested > 0).length;
+    const spare = al.inactivePanIds.length;
+    if (al.activePanIds.length === 0 && investors < K) {
+      // Every lot needs K different people, so fewer than K investors can never fill one.
+      morePansNeeded = 0;
+      notes.push(
+        `${al.unmetSplits} split(s) waitlisted: each lot needs ${K} different people but only ${investors} ${investors === 1 ? "person has" : "people have"} requested splits. Add at least ${K - investors} more investor(s) with a split request (they do not need a PAN account).`,
+      );
+    } else if (spare > 0) {
+      // PANs are not the bottleneck; the leftover cannot fill another whole lot.
+      morePansNeeded = 0;
+      notes.push(
+        `${al.unmetSplits} split(s) waitlisted: they cannot fill another whole lot of ${K} (${spare} PAN account(s) are free). More requested splits or investors are needed, not more PANs.`,
+      );
+    } else {
+      notes.push(
+        `${al.unmetSplits} split(s) waitlisted. About ${al.morePansNeeded} more PAN account(s) would be needed to serve them.`,
+      );
+    }
   }
   if (al.inactivePanIds.length > 0) {
     notes.push(`${al.inactivePanIds.length} PAN account(s) not needed for this IPO.`);
@@ -149,7 +166,7 @@ export function runMatching(input: EngineInput): MatchingResult {
       capacitySlots: al.capacitySlots,
       activeApps: al.activePanIds.length,
       inactiveApps: al.inactivePanIds.length,
-      morePansNeeded: al.morePansNeeded,
+      morePansNeeded,
     },
     allocation: al.rows,
     groups,
