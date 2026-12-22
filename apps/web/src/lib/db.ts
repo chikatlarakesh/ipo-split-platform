@@ -78,6 +78,27 @@ ALTER TABLE ipos ALTER COLUMN share_token DROP NOT NULL;
 UPDATE ipos SET share_token = NULL
   WHERE share_token IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM matchings m WHERE m.ipo_id = ipos.id AND m.status = 'LOCKED');
+-- PAN card numbers are stored encrypted (never plain text); the hash only enforces uniqueness
+ALTER TABLE pans ADD COLUMN IF NOT EXISTS pan_number_enc text;
+ALTER TABLE pans ADD COLUMN IF NOT EXISTS pan_number_hash text;
+CREATE UNIQUE INDEX IF NOT EXISTS pans_pan_number_hash_unique ON pans (pan_number_hash) WHERE pan_number_hash IS NOT NULL;
+-- a person has at most one own PAN account (skipped if old data already breaks this; the app also checks)
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pans WHERE is_self GROUP BY controller_id HAVING count(*) > 1) THEN
+    CREATE UNIQUE INDEX IF NOT EXISTS pans_one_own_per_person ON pans (controller_id) WHERE is_self;
+  END IF;
+END $$;
+-- permanent record of deleted IPOs
+CREATE TABLE IF NOT EXISTS ipo_deletions (
+  id bigserial PRIMARY KEY,
+  ipo_id text NOT NULL,
+  ipo_name text NOT NULL,
+  abbr text,
+  reason text NOT NULL,
+  deleted_by text NOT NULL,
+  deleted_at double precision NOT NULL,
+  detail jsonb NOT NULL DEFAULT '{}'::jsonb
+);
 `;
 
 type Runner = { query: (sql: string, params: unknown[]) => Promise<{ rows: unknown[] }> };

@@ -1,7 +1,8 @@
 import { Submit } from "@/components/submit-button";
 import Link from "next/link";
 import { formatPaise } from "@ipo/engine";
-import { createIpo, loadDemoData, setNextGroupNumber } from "@/lib/actions";
+import { ConfirmAction } from "@/components/confirm-dialog";
+import { createIpo, deleteIpo, loadDemoData, setNextGroupNumber } from "@/lib/actions";
 import { one, q } from "@/lib/db";
 import { formatCrores } from "@/lib/format";
 
@@ -39,6 +40,7 @@ export default async function Dashboard() {
               <th className="num">Lot cost</th>
               <th className="num">Split cost</th>
               <th>Status</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
@@ -53,6 +55,22 @@ export default async function Dashboard() {
                   <td className="num">{formatPaise(lot)}</td>
                   <td className="num">{formatPaise(Math.floor(lot / i.splits_per_app))}{lot % i.splits_per_app ? "+" : ""}</td>
                   <td><span className={i.locked ? "badge locked" : "badge"}>{i.locked ? "Locked" : "Open"}</span></td>
+                  <td>
+                    <ConfirmAction
+                      buttonLabel="Delete"
+                      title={`Delete ${i.name}?`}
+                      confirmLabel="Delete IPO"
+                      action={deleteIpo}
+                      fields={{ ipoId: i.id }}
+                      askReason
+                    >
+                      <p style={{ marginTop: 0 }}>
+                        This permanently deletes <b>{i.name}</b> with its split requests, PAN availability and all matchings.
+                        {i.locked ? " Its matching is LOCKED and the public link will stop working." : ""} People and PAN accounts are not affected.
+                        The reason, your username and the time are kept in a deletion record.
+                      </p>
+                    </ConfirmAction>
+                  </td>
                 </tr>
               );
             })}

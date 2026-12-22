@@ -7,8 +7,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     <div className="stack">
       <h1>Admin settings</h1>
       <p className="muted">There is a single admin account. Change its username or password here.</p>
-      {ok && <div className="card" style={{ color: "#067647" }}>Saved. Your new login is active.</div>}
-      {error && <div className="card" style={{ color: "#b42318" }}>{error}</div>}
+      {ok && <div className="card" style={{ color: "var(--ok)" }}>Saved. Your new login is active.</div>}
+      {error && <div className="card" style={{ color: "var(--danger)" }}>{error}</div>}
       <form action={changeAdminCredentials} className="card stack" style={{ maxWidth: 420 }}>
         <label className="f">Current password<input type="password" name="currentPassword" required autoComplete="current-password" /></label>
         <label className="f">New username<input name="newUsername" required defaultValue="admin" autoComplete="username" /></label>

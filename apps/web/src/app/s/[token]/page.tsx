@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { formatPaise, type MatchingResult } from "@ipo/engine";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { MatchingView } from "@/components/matching-view";
 import { one, q } from "@/lib/db";
 import { formatCrores } from "@/lib/format";
@@ -30,6 +31,7 @@ export default async function SharedIpo({ params }: { params: Promise<{ token: s
     : [];
   return (
     <div className="wrap stack">
+      <div style={{ float: "right" }}><ThemeToggle /></div>
       <h1>{ipo.name}</h1>
       <div className="muted">
         {ipo.issue_size_cr !== null && <>Issue size {formatCrores(ipo.issue_size_cr)} · </>}Lot {formatPaise(lot)} · {ipo.splits_per_app} splits of {formatPaise(Math.floor(lot / ipo.splits_per_app))} each

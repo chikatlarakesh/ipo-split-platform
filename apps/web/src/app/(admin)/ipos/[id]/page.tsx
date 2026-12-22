@@ -5,7 +5,10 @@ import { CopyLink } from "@/components/copy-link";
 import { formatPaise, type MatchingResult } from "@ipo/engine";
 import { MatchingView } from "@/components/matching-view";
 import { SwapTool } from "@/components/swap-tool";
+import { ConfirmAction } from "@/components/confirm-dialog";
+import { SplitsInput } from "@/components/splits-input";
 import {
+  deleteIpo,
   generateMatching,
   lockMatching,
   reopenMatching,
@@ -83,6 +86,23 @@ export default async function IpoPage({
       <h1>
         {ipo.name} <span className="muted small">({abbr})</span>{" "}
         <span className={locked ? "badge locked" : "badge"}>{locked ? "Matching locked" : "Open"}</span>
+        <span style={{ float: "right" }}>
+          <ConfirmAction
+            buttonLabel="Delete IPO"
+            title={`Delete ${ipo.name}?`}
+            confirmLabel="Delete IPO"
+            action={deleteIpo}
+            fields={{ ipoId: ipo.id }}
+            askReason
+          >
+            <p style={{ marginTop: 0 }}>
+              This permanently deletes <b>{ipo.name}</b> with its split requests, PAN availability and all matchings
+              ({matchings.length} version{matchings.length === 1 ? "" : "s"}).
+              {locked ? " Its matching is LOCKED and the public read-only link will stop working." : ""}
+              {" "}People and PAN accounts are not affected. The reason, your username and the time are kept in a deletion record.
+            </p>
+          </ConfirmAction>
+        </span>
       </h1>
 
       <div className="cards">
@@ -155,7 +175,7 @@ export default async function IpoPage({
                   <td>{p.name}</td>
                   <td className="num">{n}</td>
                   <td className="num">{n * K}</td>
-                  <td className="num"><input type="number" min={0} name={`splits_${p.id}`} defaultValue={want || ""} disabled={!!locked} /></td>
+                  <td className="num"><SplitsInput name={`splits_${p.id}`} defaultValue={String(reqs.has(p.id) ? (want || "") : (n * K || ""))} disabled={!!locked} /></td>
                   <td className="num">{formatPaise(Math.floor((lot * want) / K))}</td>
                 </tr>
               );
@@ -198,7 +218,7 @@ export default async function IpoPage({
             )}
           </div>
 
-          {swapError && <div className="card" style={{ color: "#b42318" }}>Swap not done: {swapError}</div>}
+          {swapError && <div className="card" style={{ color: "var(--danger)" }}>Swap not done: {swapError}</div>}
           {editable && <SwapTool matchingId={shown.id} lots={swapLotsList} action={swapLots} />}
 
           <MatchingView

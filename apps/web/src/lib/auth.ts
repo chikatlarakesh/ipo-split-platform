@@ -39,7 +39,7 @@ export async function ensureAdmin(): Promise<boolean> {
   if (existing) return false;
   const fromEnv = process.env.ADMIN_PASSWORD;
   if (!fromEnv && process.env.NODE_ENV === "production") {
-    throw new Error("ADMIN_PASSWORD must be set in production (see render.yaml)");
+    throw new Error("ADMIN_PASSWORD must be set in production (see apps/web/.env.example)");
   }
   const password = fromEnv || randomBytes(9).toString("base64url");
   await q("INSERT INTO admins (username, password_hash, created_at) VALUES ($1,$2,$3)", [

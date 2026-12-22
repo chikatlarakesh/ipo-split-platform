@@ -23,6 +23,8 @@ export function MatchingView({
 }) {
   const n = (id: string) => names[id] ?? id;
   const t = result.totals;
+  /** People with at least one split in this matching. Everyone else is a non-investor (holds a PAN only). */
+  const investors = new Set(result.contributions.filter((c) => c.splits > 0).map((c) => c.personId));
   return (
     <div className="stack">
       <div className="cards">
@@ -74,7 +76,7 @@ export function MatchingView({
         {result.groups.map((group, gi) => (
           <section key={group.id} className="group">
             <header>
-              <strong>{meta[gi]?.code ?? group.id}</strong>
+              <strong>{meta[gi] ? `Group ${meta[gi].number} - ${meta[gi].code}` : group.id}</strong>
               <span className="muted">
                 Leader: <b>{n(group.leaderId)}</b> · {group.apps.length} lots · {meta[gi]?.main ?? 0} main + {meta[gi]?.intermediate ?? 0} intermediate investors
               </span>
@@ -105,11 +107,18 @@ export function MatchingView({
         <p className="muted">No payments needed: everyone is square.</p>
       ) : (
         <ul className="transfers">
-          {result.settlement.transfers.map((x, i) => (
-            <li key={i}>
-              <b>{n(x.fromId)}</b> pays <b>{n(x.toId)}</b> {formatPaise(x.amountPaise)}
-            </li>
-          ))}
+          {result.settlement.transfers.map((x, i) =>
+            investors.has(x.toId) ? (
+              <li key={i}>
+                <b>{n(x.fromId)}</b> pays <b>{n(x.toId)}</b> {formatPaise(x.amountPaise)}
+              </li>
+            ) : (
+              // The receiver holds a PAN but invests nothing: they give their UPI ID to the person paying them.
+              <li key={i}>
+                <b>{n(x.toId)}</b> gives their UPI ID to <b>{n(x.fromId)}</b> for {formatPaise(x.amountPaise)}.
+              </li>
+            ),
+          )}
         </ul>
       )}
       {result.settlement.limitViolations.length > 0 && (
