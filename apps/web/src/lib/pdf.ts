@@ -1,7 +1,14 @@
-import PDFDocument from "pdfkit";
+import PDFDocument, { registerStdFonts } from "pdfkit";
+import helvetica from "pdfkit/standard-fonts/Helvetica";
+import helveticaBold from "pdfkit/standard-fonts/HelveticaBold";
+
 import { formatPaise, type MatchingResult } from "@ipo/engine";
 import type { GroupMeta } from "./group-meta";
 import { transferKey, transferLine } from "./messages";
+
+// Register the fonts ourselves: pdfkit otherwise loads them from its package folder at run time, which is not
+// shipped to the serverless function (that was the HTTP 500 on Vercel).
+registerStdFonts(helvetica, helveticaBold);
 
 export interface PdfData {
   ipoName: string;

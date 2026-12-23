@@ -6,7 +6,7 @@ import { Searchable } from "@/components/searchable";
 import { Submit } from "@/components/submit-button";
 import { addPan, addPerson, deletePan, deletePerson, renamePan, renamePerson, saveFriends, updatePanNumber } from "@/lib/actions";
 import { q } from "@/lib/db";
-import { maskedFromStored } from "@/lib/pan";
+import { decryptPan } from "@/lib/pan";
 import { matchingsReferencing } from "@/lib/refs";
 
 interface PersonRow { id: string; name: string; friends: string[] }
@@ -45,7 +45,7 @@ export default async function PeoplePage({
     <div className="stack">
       <h1>People &amp; PAN accounts</h1>
       <p className="muted">
-        A PAN account is one possible IPO application. PAN card numbers are stored encrypted and only shown masked.
+        A PAN account is one possible IPO application. PAN card numbers are stored encrypted and shown here to the admin only.
         Friends are a preference used when forming groups, and friendships always work both ways.
       </p>
 
@@ -121,14 +121,15 @@ export default async function PeoplePage({
                 <Searchable placeholder="Search PAN accounts…">
                   <div className="stack" style={{ gap: 6 }}>
                     {mine.map((x) => {
-                      const masked = maskedFromStored(x.pan_number_enc);
+                      const full = x.pan_number_enc ? decryptPan(x.pan_number_enc) : null;
+                      const masked = full;
                       return (
                         <div key={x.id} data-search={x.label} style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
                           <form action={renamePan} className="row" style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
                             <input type="hidden" name="panId" value={x.id} />
                             <input name="label" defaultValue={x.label} required style={{ maxWidth: 160 }} />
                             <span className="muted small">{x.is_self ? "(own)" : "(relation)"}</span>
-                            <span className="muted small">{masked ? `PAN ${masked}` : "no PAN number"}</span>
+                            <span className="muted small">{full ? <>PAN <b style={{ fontFamily: "ui-monospace, monospace", letterSpacing: 1 }}>{full}</b></> : x.pan_number_enc ? "PAN number unreadable (key changed)" : "no PAN number"}</span>
                             <Submit className="secondary">Save</Submit>
                           </form>
                           <form action={updatePanNumber} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>

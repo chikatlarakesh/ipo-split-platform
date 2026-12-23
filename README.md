@@ -1,6 +1,6 @@
 # IPO Split Matching
 
-Admin-only planning and record-keeping tool for group IPO splits. It does not move money or submit applications. PAN card numbers can be saved (encrypted, shown masked).
+Admin-only planning and record-keeping tool for group IPO splits. It does not move money or submit applications. PAN card numbers can be saved (encrypted, shown in full to the logged-in admin only).
 
 ## Layout
 - `packages/engine` – pure TypeScript matching, group-forming, editing and payment-netting engine (all money in integer paise). Tested with Vitest.
@@ -33,7 +33,7 @@ Your people, PAN labels and friend lists persist between IPOs. Do not use **Repl
 - Real data is never committed. Put your group in `apps/web/private/group.json` and `apps/web/private/friends.txt` (git-ignored), or upload them in the app (dashboard **Replace all data**). Fictional examples live in `apps/web/seed/`.
 - Friend lists are mutual: adding a friend to someone also adds them to the friend's list; unticking removes both sides. (The old "paste friend lists" import on the People page was removed. The dashboard's **Replace all data** loader still reads a friends file and makes those links two-way.)
 - Duplicate person names and duplicate PAN labels (ignoring case) are rejected.
-- PAN card numbers (format `ABCDE1234F`) are optional for relation accounts and required for an own account. They are stored AES-256-GCM encrypted (key from `PAN_ENCRYPTION_KEY`, else `AUTH_SECRET`; do not lose or change it), only ever shown masked (`XXXXXX234F`), and never written to the audit log. No bank details or UPI IDs are stored.
+- PAN card numbers (format `ABCDE1234F`) are optional for relation accounts and required for an own account. They are stored AES-256-GCM encrypted (key from `PAN_ENCRYPTION_KEY`, else `AUTH_SECRET`; do not lose or change it), shown in full only to the logged-in admin on the People page (never on the public share link, in PDFs or messages), and never written to the audit log. No bank details or UPI IDs are stored.
 - Admin password: stored only as a salted scrypt hash in the `admins` table. `ADMIN_PASSWORD` is read once, on first start, to create the admin; changing the password on the Settings page updates the database only. After that the env value is ignored.
 
 ## Rules the engine enforces
