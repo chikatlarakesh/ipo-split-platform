@@ -2,7 +2,8 @@ import { Submit } from "@/components/submit-button";
 import Link from "next/link";
 import { formatPaise } from "@ipo/engine";
 import { ConfirmAction } from "@/components/confirm-dialog";
-import { createIpo, deleteIpo, loadDemoData, setNextGroupNumber } from "@/lib/actions";
+import { SplitsInput } from "@/components/splits-input";
+import { createIpo, deleteIpo, setNextGroupNumber } from "@/lib/actions";
 import { one, q } from "@/lib/db";
 import { formatCrores } from "@/lib/format";
 
@@ -78,22 +79,9 @@ export default async function Dashboard() {
         </table>
       )}
 
-      <form action={loadDemoData} className="card stack">
-        <span className="muted small">
-          Loads a whole group at once (people, PAN accounts, requests, friends). This erases all current data.
-          Upload your own group file and friends file, or leave both empty to use the private files on this
-          machine (or the fictional example if there are none).
-        </span>
-        <div className="row">
-          <label className="f">Group file (.json)<input type="file" name="groupFile" accept=".json,application/json" /></label>
-          <label className="f">Friends file (.txt)<input type="file" name="friendsFile" accept=".txt,text/plain" /></label>
-          <Submit className="secondary">Replace all data</Submit>
-        </div>
-      </form>
-
       <form action={setNextGroupNumber} className="card row">
         <label className="f">Next group number (remembered across IPOs)
-          <input type="number" name="next" min={1} max={999} defaultValue={nextNum} required />
+          <SplitsInput name="next" defaultValue={String(nextNum)} required maxLength={3} />
         </label>
         <Submit className="secondary">Save</Submit>
       </form>
