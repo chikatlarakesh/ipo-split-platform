@@ -1,7 +1,19 @@
 "use client";
 
-/** Digits-only splits field: no spinner, the mouse wheel cannot change it, pasted letters are dropped. */
-export function SplitsInput({ name, defaultValue, disabled }: { name: string; defaultValue: string; disabled?: boolean }) {
+/** Digits-only number field: no spinner, the mouse wheel cannot change it, pasted letters are dropped. */
+export function SplitsInput({
+  name,
+  defaultValue,
+  disabled,
+  required,
+  maxLength,
+}: {
+  name: string;
+  defaultValue: string;
+  disabled?: boolean;
+  required?: boolean;
+  maxLength?: number;
+}) {
   return (
     <input
       type="text"
@@ -11,6 +23,8 @@ export function SplitsInput({ name, defaultValue, disabled }: { name: string; de
       name={name}
       defaultValue={defaultValue}
       disabled={disabled}
+      required={required}
+      maxLength={maxLength}
       onWheel={(e) => e.currentTarget.blur()}
       onInput={(e) => {
         const el = e.currentTarget;

@@ -556,6 +556,7 @@ export async function updateIpoPricing(formData: FormData): Promise<void> {
 
 export async function setNextGroupNumber(formData: FormData): Promise<void> {
   await requireAdmin();
+  if (!/^\d{1,3}$/.test(str(formData, "next"))) throw new Error("The group number must be digits only (1 to 999)");
   const n = int(formData, "next");
   if (n < 1 || n > 999) throw new Error("The group number must be between 1 and 999");
   await q("UPDATE settings SET value=$1 WHERE key='next_group_number'", [String(n)]);
