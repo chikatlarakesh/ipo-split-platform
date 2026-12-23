@@ -1,6 +1,7 @@
 ﻿export * from "./types";
 export * from "./money";
 export { runMatching } from "./engine";
+export { rearrange } from "./rearrange";
 export { checkInvariants } from "./validate";
 export { allocate } from "./allocation";
 export { groupSizes } from "./groups";

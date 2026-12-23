@@ -4,7 +4,7 @@ import { AddPersonForm } from "@/components/add-person-form";
 import { ConfirmAction } from "@/components/confirm-dialog";
 import { Searchable } from "@/components/searchable";
 import { Submit } from "@/components/submit-button";
-import { addPan, addPerson, deletePan, deletePerson, renamePan, renamePerson, saveFriends } from "@/lib/actions";
+import { addPan, addPerson, deletePan, deletePerson, renamePan, renamePerson, saveFriends, updatePanNumber } from "@/lib/actions";
 import { q } from "@/lib/db";
 import { maskedFromStored } from "@/lib/pan";
 import { matchingsReferencing } from "@/lib/refs";
@@ -130,6 +130,20 @@ export default async function PeoplePage({
                             <span className="muted small">{x.is_self ? "(own)" : "(relation)"}</span>
                             <span className="muted small">{masked ? `PAN ${masked}` : "no PAN number"}</span>
                             <Submit className="secondary">Save</Submit>
+                          </form>
+                          <form action={updatePanNumber} style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                            <input type="hidden" name="panId" value={x.id} />
+                            <input
+                              name="panNumber"
+                              placeholder={masked ? "New PAN number" : "PAN number"}
+                              maxLength={10}
+                              pattern="[A-Za-z]{5}[0-9]{4}[A-Za-z]"
+                              title="5 letters, 4 digits, 1 letter, like ABCDE1234F"
+                              autoComplete="off"
+                              aria-label={`PAN card number for ${x.label}`}
+                              style={{ width: 120, textTransform: "uppercase" }}
+                            />
+                            <Submit className="secondary">{masked ? "Replace PAN no." : "Add PAN no."}</Submit>
                           </form>
                           <ConfirmAction
                             buttonLabel="Delete"

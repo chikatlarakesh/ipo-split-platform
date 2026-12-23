@@ -88,6 +88,16 @@ DO $$ BEGIN
     CREATE UNIQUE INDEX IF NOT EXISTS pans_one_own_per_person ON pans (controller_id) WHERE is_self;
   END IF;
 END $$;
+-- which planned payments of a locked matching have been paid (a row = paid; the amount guards against stale rows)
+CREATE TABLE IF NOT EXISTS payment_status (
+  matching_id text NOT NULL REFERENCES matchings(id) ON DELETE CASCADE,
+  from_id text NOT NULL,
+  to_id text NOT NULL,
+  amount_paise double precision NOT NULL,
+  paid_at double precision NOT NULL,
+  paid_by text NOT NULL,
+  PRIMARY KEY (matching_id, from_id, to_id)
+);
 -- permanent record of deleted IPOs
 CREATE TABLE IF NOT EXISTS ipo_deletions (
   id bigserial PRIMARY KEY,

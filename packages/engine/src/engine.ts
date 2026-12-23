@@ -1,4 +1,4 @@
-﻿import { allocate } from "./allocation";
+﻿import { allocate, type AllocationResult } from "./allocation";
 import { makeAffinity } from "./affinity";
 import { arrangeGroup, improveByNetting, type AppState } from "./arrange";
 import { splitSlots } from "./money";
@@ -7,7 +7,7 @@ import { assignPeopleToGroups, formGroups, groupSizes } from "./groups";
 import { computeBalances, DEFAULT_LIMITS, limitViolations, planTransfers } from "./settlement";
 import type { EngineInput, MatchingResult, PaymentLimits, GroupResult, PanAccount } from "./types";
 
-function validateInput(input: EngineInput): void {
+export function validateInput(input: EngineInput): void {
   const K = input.splitsPerApp;
   if (!Number.isInteger(K) || K < 1) throw new Error("splitsPerApp must be a positive integer");
   const ids = new Set<string>();
@@ -140,26 +140,9 @@ export function runMatching(input: EngineInput): MatchingResult {
 
   const requested = al.rows.reduce((s, r) => s + r.requested, 0);
   const notes = [...al.notes, ...extraNotes];
-  let morePansNeeded = al.morePansNeeded;
-  if (al.unmetSplits > 0) {
-    const spare = al.inactivePanIds.length;
-    if (al.activePanIds.length === 0 && requestedTotal < K) {
-      morePansNeeded = 0;
-      notes.push(
-        `${al.unmetSplits} split(s) waitlisted: a lot has ${K} splits but only ${requestedTotal} split(s) were requested in total. More requested splits are needed, not more PANs.`,
-      );
-    } else if (spare > 0) {
-      // PANs are not the bottleneck; the leftover cannot fill another whole lot.
-      morePansNeeded = 0;
-      notes.push(
-        `${al.unmetSplits} split(s) waitlisted: they cannot fill another whole lot of ${K} (${spare} PAN account(s) are free). More requested splits or investors are needed, not more PANs.`,
-      );
-    } else {
-      notes.push(
-        `${al.unmetSplits} split(s) waitlisted. About ${al.morePansNeeded} more PAN account(s) would be needed to serve them.`,
-      );
-    }
-  }
+  const shortfall = explainShortfall(al, K, requestedTotal);
+  const morePansNeeded = shortfall.morePansNeeded;
+  notes.push(...shortfall.notes);
   if (al.inactivePanIds.length > 0) {
     notes.push(`${al.inactivePanIds.length} PAN account(s) not needed for this IPO.`);
   }
@@ -209,4 +192,36 @@ function dealRepeated(apps: PanAccount[], alloc: Map<string, number>, sizes: num
     at += size;
   }
   return out;
+}
+
+
+/** Plain-language reason for waitlisted splits, and how many more PAN accounts would really help (often none). */
+export function explainShortfall(
+  al: AllocationResult,
+  K: number,
+  requestedTotal: number,
+): { notes: string[]; morePansNeeded: number } {
+  if (al.unmetSplits <= 0) return { notes: [], morePansNeeded: al.morePansNeeded };
+  const spare = al.inactivePanIds.length;
+  if (al.activePanIds.length === 0 && requestedTotal < K) {
+    return {
+      morePansNeeded: 0,
+      notes: [
+        `${al.unmetSplits} split(s) waitlisted: a lot has ${K} splits but only ${requestedTotal} split(s) were requested in total. More requested splits are needed, not more PANs.`,
+      ],
+    };
+  }
+  if (spare > 0) {
+    // PANs are not the bottleneck; the leftover cannot fill another whole lot.
+    return {
+      morePansNeeded: 0,
+      notes: [
+        `${al.unmetSplits} split(s) waitlisted: they cannot fill another whole lot of ${K} (${spare} PAN account(s) are free). More requested splits or investors are needed, not more PANs.`,
+      ],
+    };
+  }
+  return {
+    morePansNeeded: al.morePansNeeded,
+    notes: [`${al.unmetSplits} split(s) waitlisted. About ${al.morePansNeeded} more PAN account(s) would be needed to serve them.`],
+  };
 }

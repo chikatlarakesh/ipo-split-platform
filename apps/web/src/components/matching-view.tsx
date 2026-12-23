@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
-import { formatPaise, type MatchingResult } from "@ipo/engine";
+import { formatPaise, type MatchingResult, type Transfer } from "@ipo/engine";
 import type { GroupMeta } from "@/lib/group-meta";
+import { groupMessage, paymentsMessage, transferKey } from "@/lib/messages";
+import { CopyText } from "./copy-text";
 
 /**
  * Read-only presentation of a matching. Used by the admin page and the public share page.
@@ -12,6 +14,10 @@ export function MatchingView({
   panLabels,
   meta,
   groupExtra,
+  ipoName = "",
+  locked = false,
+  paidKeys = [],
+  paymentToggle,
 }: {
   result: MatchingResult;
   names: Record<string, string>;
@@ -20,11 +26,24 @@ export function MatchingView({
   meta: GroupMeta[];
   /** Admin-only extras per group (leader picker), supplied by the admin page. */
   groupExtra?: (groupIndex: number, groupId: string) => ReactNode;
+  ipoName?: string;
+  /** True for a locked (final) matching: payments can then be tracked as paid. */
+  locked?: boolean;
+  /** Planned payments already paid, as "from|to|amount" keys. Only meaningful on a locked matching. */
+  paidKeys?: string[];
+  /** Admin-only Paid / Pending button for one payment (locked matchings). */
+  paymentToggle?: (t: Transfer, paid: boolean) => ReactNode;
 }) {
   const n = (id: string) => names[id] ?? id;
   const t = result.totals;
   /** People with at least one split in this matching. Everyone else is a non-investor (holds a PAN only). */
   const investors = new Set(result.contributions.filter((c) => c.splits > 0).map((c) => c.personId));
+  const paid = new Set(paidKeys);
+  const msgCtx = { result, names, panLabels, meta, ipoName, paidKeys: paid, investors };
+  const transfers = result.settlement.transfers;
+  const totalDue = transfers.reduce((s, x) => s + x.amountPaise, 0);
+  const paidDue = transfers.filter((x) => paid.has(transferKey(x))).reduce((s, x) => s + x.amountPaise, 0);
+  const paidCount = transfers.filter((x) => paid.has(transferKey(x))).length;
   return (
     <div className="stack">
       <div className="cards">
@@ -80,6 +99,9 @@ export function MatchingView({
               <span className="muted">
                 Leader: <b>{n(group.leaderId)}</b> · {group.apps.length} lots · {meta[gi]?.main ?? 0} main + {meta[gi]?.intermediate ?? 0} intermediate investors
               </span>
+              <span style={{ marginLeft: "auto" }}>
+                <CopyText text={groupMessage(msgCtx, gi)} label="Copy for WhatsApp" />
+              </span>
             </header>
             <div className="apps">
               {group.apps.map((lot, i) => (
@@ -102,23 +124,41 @@ export function MatchingView({
         ))}
       </div>
 
-      <h3>Payments to settle (netted)</h3>
+      <h3 style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+        Payments to settle (netted)
+        {transfers.length > 0 && <CopyText text={paymentsMessage(msgCtx)} label="Copy payment list" />}
+      </h3>
+      {transfers.length > 0 && locked && (
+        <div className="card small">
+          <b>Paid {formatPaise(paidDue)} of {formatPaise(totalDue)}</b> · {paidCount} of {transfers.length} payment{transfers.length === 1 ? "" : "s"} paid
+          {paidCount === transfers.length && <span className="badge locked" style={{ marginLeft: 8 }}>All paid</span>}
+        </div>
+      )}
       {result.settlement.transfers.length === 0 ? (
         <p className="muted">No payments needed: everyone is square.</p>
       ) : (
         <ul className="transfers">
-          {result.settlement.transfers.map((x, i) =>
-            investors.has(x.toId) ? (
-              <li key={i}>
-                <b>{n(x.fromId)}</b> pays <b>{n(x.toId)}</b> {formatPaise(x.amountPaise)}
+          {transfers.map((x, i) => {
+            const isPaid = locked && paid.has(transferKey(x));
+            return (
+              <li key={i} style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <span style={isPaid ? { opacity: 0.6 } : undefined}>
+                  {investors.has(x.toId) ? (
+                    <>
+                      <b>{n(x.fromId)}</b> pays <b>{n(x.toId)}</b> {formatPaise(x.amountPaise)}
+                    </>
+                  ) : (
+                    // Receiver holds a PAN but invests nothing: shown as "X gives their UPI ID to Y for ₹Z" (X pays, Y receives).
+                    <>
+                      <b>{n(x.fromId)}</b> gives their UPI ID to <b>{n(x.toId)}</b> for {formatPaise(x.amountPaise)}.
+                    </>
+                  )}
+                </span>
+                {locked && <span className={isPaid ? "badge locked" : "badge draft"}>{isPaid ? "Paid" : "Pending"}</span>}
+                {locked && paymentToggle?.(x, isPaid)}
               </li>
-            ) : (
-              // Receiver holds a PAN but invests nothing: shown as "X gives their UPI ID to Y for ₹Z" (X pays, Y receives).
-              <li key={i}>
-                <b>{n(x.fromId)}</b> gives their UPI ID to <b>{n(x.toId)}</b> for {formatPaise(x.amountPaise)}.
-              </li>
-            ),
-          )}
+            );
+          })}
         </ul>
       )}
       {result.settlement.limitViolations.length > 0 && (

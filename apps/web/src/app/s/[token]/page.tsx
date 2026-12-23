@@ -16,8 +16,8 @@ export default async function SharedIpo({ params }: { params: Promise<{ token: s
     [token],
   );
   if (!ipo || token.length < 16) notFound(); // unknown or revoked link
-  const m = await one<{ version: number; status: string; result: MatchingResult; group_base: number }>(
-    `SELECT version, status, result, group_base FROM matchings
+  const m = await one<{ id: string; version: number; status: string; result: MatchingResult; group_base: number }>(
+    `SELECT id, version, status, result, group_base FROM matchings
      WHERE ipo_id=$1 AND status='LOCKED' ORDER BY version DESC LIMIT 1`,
     [ipo.id],
   );
@@ -25,6 +25,7 @@ export default async function SharedIpo({ params }: { params: Promise<{ token: s
   const pans = await q<{ id: string; label: string; controller_id: string; is_self: boolean }>("SELECT id, label, controller_id, is_self FROM pans");
   const names = Object.fromEntries(people.map((p) => [p.id, p.name]));
   const panLabels = Object.fromEntries(pans.map((p) => [p.id, p.label]));
+  const paid = m ? await q<{ from_id: string; to_id: string; amount_paise: number }>("SELECT from_id, to_id, amount_paise FROM payment_status WHERE matching_id=$1", [m.id]) : [];
   const lot = ipo.price_paise * ipo.lot_size;
   const meta = m
     ? buildGroupMeta(ipo.abbr ?? "??", m.group_base, m.result, pans.map((p) => ({ id: p.id, controllerId: p.controller_id, isSelf: p.is_self })), names)
@@ -46,7 +47,7 @@ export default async function SharedIpo({ params }: { params: Promise<{ token: s
               {m.status === "LOCKED" ? "Final" : "Draft, may still change"}
             </span>
           </div>
-          <MatchingView result={m.result} names={names} panLabels={panLabels} meta={meta} />
+          <MatchingView result={m.result} names={names} panLabels={panLabels} meta={meta} ipoName={ipo.name} locked paidKeys={paid.map((r) => `${r.from_id}|${r.to_id}|${r.amount_paise}`)} />
         </>
       )}
     </div>
