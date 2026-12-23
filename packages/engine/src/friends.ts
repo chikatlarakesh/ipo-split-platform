@@ -43,3 +43,26 @@ export function parseFriends(text: string, knownNames: string[]): ParsedFriends 
   }
   return { lists, unknown: [...unknown].sort() };
 }
+
+/**
+ * Friend lists are mutual: when `personId`'s list is set to `desired`, every person in it also gets `personId`,
+ * and everyone dropped from it loses `personId`. Duplicates are never created, self-references and unknown ids
+ * are ignored. Returns only the lists that change (always including `personId`'s own list).
+ */
+export function setMutualFriends(
+  lists: Record<string, string[]>,
+  personId: string,
+  desired: string[],
+): Record<string, string[]> {
+  const want = [...new Set(desired.filter((f) => f !== personId && f in lists))];
+  const out: Record<string, string[]> = { [personId]: want };
+  for (const id of Object.keys(lists)) {
+    if (id === personId) continue;
+    const cur = [...new Set(lists[id])];
+    const has = cur.includes(personId);
+    const should = want.includes(id);
+    if (should && !has) out[id] = [...cur, personId];
+    else if (!should && has) out[id] = cur.filter((x) => x !== personId);
+  }
+  return out;
+}

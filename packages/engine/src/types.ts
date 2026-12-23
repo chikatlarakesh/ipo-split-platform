@@ -70,7 +70,7 @@ export interface Transfer {
 export interface GroupApp {
   panId: string;
   controllerId: string;
-  /** Person ids, one per slot, sorted by id. Always distinct. */
+  /** Person ids, one per slot, sorted by id. Distinct unless the result has `repeatedSlots`. */
   slots: string[];
   slotAmountsPaise: number[];
 }
@@ -107,6 +107,11 @@ export interface MatchingResult {
     limitViolations: string[];
   };
   notes: string[];
+  /**
+   * True when fewer investors than splits-per-lot exist, so lots could not have all-different people and a
+   * person may hold more than one slot in the same lot.
+   */
+  repeatedSlots?: boolean;
   /** True once an admin has edited the arrangement by hand (swaps, leader changes). */
   edited?: boolean;
 }

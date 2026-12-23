@@ -4,10 +4,12 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { recompute, runMatching, parseFriends, parseRupees, setLeader, swapSlots, type EngineInput, type MatchingResult, type ShortagePolicy } from "@ipo/engine";
+import { isValidPan, normalizePan, recompute, runMatching, parseFriends, parseRupees, setLeader, setMutualFriends, swapSlots, type EngineInput, type MatchingResult, type ShortagePolicy } from "@ipo/engine";
 import { parseCrores } from "./format";
 import { changeCredentials, checkLogin, endSession, requireAdmin, startSession } from "./auth";
 import { audit, newId, one, q } from "./db";
+import { encryptPan, panHash } from "./pan";
+import { matchingsReferencing } from "./refs";
 
 const POLICIES: ShortagePolicy[] = ["ROUND_ROBIN", "FCFS", "PROPORTIONAL"];
 
@@ -32,17 +34,63 @@ export async function logout(): Promise<void> {
 }
 
 // ---------- people & PAN accounts ----------
+/** Redirect back to a page with an error message shown at the top. */
+function fail(back: string, message: string): never {
+  redirect(`${back}${back.includes("?") ? "&" : "?"}error=${encodeURIComponent(message)}`);
+}
+
+const PAN_FORMAT_HELP = "Invalid PAN card number. Use 5 letters, 4 digits, 1 letter, like ABCDE1234F";
+
+/** Reads, validates and encrypts the optional/required PAN card number field. Never logs or returns it. */
+async function readPanNumber(formData: FormData, required: boolean, back: string): Promise<{ enc: string; hash: string } | null> {
+  const raw = str(formData, "panNumber");
+  if (!raw) {
+    if (required) fail(back, "A PAN card number is required for an own PAN account");
+    return null;
+  }
+  if (!isValidPan(raw)) fail(back, PAN_FORMAT_HELP);
+  const pan = normalizePan(raw);
+  const hash = panHash(pan);
+  const dup = await one<{ label: string }>("SELECT label FROM pans WHERE pan_number_hash=$1", [hash]);
+  if (dup) fail(back, `This PAN card number is already saved on the PAN account "${dup.label}"`);
+  return { enc: encryptPan(pan), hash };
+}
+
+/** Friend lists are mutual: apply a person's chosen friends to BOTH sides, with no duplicates. */
+async function applyMutualFriends(personId: string, desired: string[]): Promise<void> {
+  const rows = await q<{ id: string; friends: string[] }>("SELECT id, friends FROM people");
+  const lists = Object.fromEntries(rows.map((r) => [r.id, r.friends]));
+  const changes = setMutualFriends(lists, personId, desired);
+  for (const [id, friends] of Object.entries(changes)) {
+    await q("UPDATE people SET friends = $2::jsonb WHERE id = $1", [id, JSON.stringify(friends)]);
+  }
+}
+
+const isUniqueViolation = (e: unknown) => (e as { code?: string })?.code === "23505";
+
 export async function addPerson(formData: FormData): Promise<void> {
   await requireAdmin();
   const name = str(formData, "name");
   if (!name) throw new Error("Name is required");
   if (await one("SELECT 1 FROM people WHERE lower(trim(name))=lower($1)", [name])) redirect(`/people?error=${encodeURIComponent(`"${name}" already exists`)}`);
+  const hasPan = formData.get("hasPan") === "on";
+  const pan = hasPan ? await readPanNumber(formData, true, "/people") : null;
   const id = newId("p");
   await q("INSERT INTO people (id, name) VALUES ($1,$2)", [id, name]);
-  if (formData.get("hasPan") === "on") {
-    await q("INSERT INTO pans (id, label, controller_id, is_self) VALUES ($1,$2,$3,true)", [newId("pan"), name, id]);
+  if (hasPan) {
+    try {
+      await q("INSERT INTO pans (id, label, controller_id, is_self, pan_number_enc, pan_number_hash) VALUES ($1,$2,$3,true,$4,$5)", [
+        newId("pan"), name, id, pan!.enc, pan!.hash,
+      ]);
+    } catch (e) {
+      await q("DELETE FROM people WHERE id=$1", [id]); // do not leave a half-created person behind
+      if (isUniqueViolation(e)) fail("/people", "That PAN card number or PAN label is already in use");
+      throw e;
+    }
   }
-  await audit("person.add", id, { name });
+  const friendIds = formData.getAll("friend").map(String);
+  if (friendIds.length > 0) await applyMutualFriends(id, friendIds);
+  await audit("person.add", id, { name, hasOwnPan: hasPan, friends: friendIds.length });
   revalidatePath("/people");
   redirect(`/people?p=${id}`);
 }
@@ -50,23 +98,89 @@ export async function addPerson(formData: FormData): Promise<void> {
 export async function addPan(formData: FormData): Promise<void> {
   await requireAdmin();
   const controllerId = str(formData, "controllerId");
+  const back = `/people?p=${controllerId}`;
   const label = str(formData, "label");
   const isSelf = str(formData, "kind") === "self";
+  const owner = await one<{ name: string }>("SELECT name FROM people WHERE id=$1", [controllerId]);
+  if (!owner) fail("/people", "That person no longer exists");
   if (!label) throw new Error("Label is required");
-  if (await one("SELECT 1 FROM pans WHERE lower(trim(label))=lower($1)", [label])) redirect(`/people?p=${controllerId}&error=${encodeURIComponent(`PAN label "${label}" already exists`)}`);
+  if (isSelf && (await one("SELECT 1 FROM pans WHERE controller_id=$1 AND is_self", [controllerId]))) {
+    fail(back, `${owner.name} already has an own PAN account. A person can have only one; add a relation account instead.`);
+  }
+  if (!isSelf && label.toLowerCase() === `${owner.name}_`.toLowerCase()) {
+    fail(back, `Add the rest of the name after "${owner.name}_", for example ${owner.name}_Sister`);
+  }
+  if (await one("SELECT 1 FROM pans WHERE lower(trim(label))=lower($1)", [label])) fail(back, `PAN label "${label}" already exists`);
+  const pan = await readPanNumber(formData, isSelf, back);
   const id = newId("pan");
-  await q("INSERT INTO pans (id, label, controller_id, is_self) VALUES ($1,$2,$3,$4)", [id, label, controllerId, isSelf]);
-  await audit("pan.add", id, { label, controllerId, isSelf });
+  try {
+    await q("INSERT INTO pans (id, label, controller_id, is_self, pan_number_enc, pan_number_hash) VALUES ($1,$2,$3,$4,$5,$6)", [
+      id, label, controllerId, isSelf, pan?.enc ?? null, pan?.hash ?? null,
+    ]);
+  } catch (e) {
+    if (isUniqueViolation(e)) fail(back, isSelf ? `${owner.name} already has an own PAN account` : "That PAN card number is already saved on another account");
+    throw e;
+  }
+  await audit("pan.add", id, { label, controllerId, isSelf, hasPanNumber: !!pan });
   revalidatePath("/people");
+  redirect(back);
 }
 
 export async function saveFriends(formData: FormData): Promise<void> {
   await requireAdmin();
   const personId = str(formData, "personId");
-  const friends = formData.getAll("friend").map(String).filter((f) => f !== personId);
-  await q("UPDATE people SET friends = $2::jsonb WHERE id = $1", [personId, JSON.stringify(friends)]);
+  const friends = formData.getAll("friend").map(String);
+  await applyMutualFriends(personId, friends);
   await audit("friends.save", personId, { friends });
   revalidatePath("/people");
+}
+
+// ---------- deleting people, PAN accounts and IPOs ----------
+/** Returns the error text if a locked matching depends on these ids; otherwise discards stale drafts and returns null. */
+async function releaseMatchings(ids: string[], what: string): Promise<{ error: string | null; draftsDiscarded: number }> {
+  const refs = await matchingsReferencing(ids);
+  const locked = [...new Set(refs.filter((r) => r.status === "LOCKED").map((r) => r.ipo_name))];
+  if (locked.length > 0) {
+    return { error: `Cannot delete ${what}: it is part of the locked matching of ${locked.join(", ")}. Reopen that matching first.`, draftsDiscarded: 0 };
+  }
+  const drafts = refs.filter((r) => r.status === "DRAFT");
+  for (const d of drafts) await q("UPDATE matchings SET status='SUPERSEDED' WHERE id=$1", [d.id]);
+  return { error: null, draftsDiscarded: drafts.length };
+}
+
+/** Deletes one PAN account only. The person who holds it stays. */
+export async function deletePan(formData: FormData): Promise<void> {
+  const admin = await requireAdmin();
+  const panId = str(formData, "panId");
+  const pan = await one<{ label: string; controller_id: string; is_self: boolean }>("SELECT label, controller_id, is_self FROM pans WHERE id=$1", [panId]);
+  if (!pan) fail("/people", "That PAN account no longer exists");
+  const back = `/people?p=${pan.controller_id}`;
+  const r = await releaseMatchings([panId], `PAN account "${pan.label}"`);
+  if (r.error) fail(back, r.error);
+  await q("DELETE FROM pans WHERE id=$1", [panId]); // availability marks for IPOs go with it (ON DELETE CASCADE)
+  await audit("pan.delete", panId, { label: pan.label, controllerId: pan.controller_id, wasOwn: pan.is_self, draftsDiscarded: r.draftsDiscarded, by: admin });
+  revalidatePath("/", "layout");
+  redirect(back);
+}
+
+/** Deletes a person with their PAN accounts and requests, and removes them from everyone's friend list. */
+export async function deletePerson(formData: FormData): Promise<void> {
+  const admin = await requireAdmin();
+  const personId = str(formData, "personId");
+  const person = await one<{ name: string }>("SELECT name FROM people WHERE id=$1", [personId]);
+  if (!person) fail("/people", "That person no longer exists");
+  const panIds = (await q<{ id: string }>("SELECT id FROM pans WHERE controller_id=$1", [personId])).map((x) => x.id);
+  const r = await releaseMatchings([personId, ...panIds], `"${person.name}"`);
+  if (r.error) fail(`/people?p=${personId}`, r.error);
+  await q(
+    `UPDATE people SET friends = COALESCE((SELECT jsonb_agg(x) FROM jsonb_array_elements(friends) x WHERE x <> to_jsonb($1::text)), '[]'::jsonb)
+     WHERE friends @> jsonb_build_array($1::text)`,
+    [personId],
+  );
+  await q("DELETE FROM people WHERE id=$1", [personId]); // PAN accounts, requests and availability marks cascade
+  await audit("person.delete", personId, { name: person.name, panAccounts: panIds.length, draftsDiscarded: r.draftsDiscarded, by: admin });
+  revalidatePath("/", "layout");
+  redirect("/people");
 }
 
 // ---------- IPOs ----------
@@ -89,6 +203,35 @@ export async function createIpo(formData: FormData): Promise<void> {
   );
   await audit("ipo.create", id, { name, abbr, price, lotSize, splits, policy });
   redirect(`/ipos/${id}`);
+}
+
+/**
+ * Deletes an IPO. The reason is saved in the same single SQL statement that deletes the IPO, so the IPO can never be
+ * deleted unless its deletion record was stored (and if recording fails, nothing is deleted).
+ */
+export async function deleteIpo(formData: FormData): Promise<void> {
+  const admin = await requireAdmin();
+  const ipoId = str(formData, "ipoId");
+  const reason = str(formData, "reason");
+  if (reason.length < 5) throw new Error("Please give a reason for deleting this IPO (at least 5 characters)");
+  const done = await q<{ id: string }>(
+    `WITH log AS (
+       INSERT INTO ipo_deletions (ipo_id, ipo_name, abbr, reason, deleted_by, deleted_at, detail)
+       SELECT i.id, i.name, i.abbr, $2, $3, $4,
+              jsonb_build_object(
+                'matchings', (SELECT count(*) FROM matchings m WHERE m.ipo_id = i.id),
+                'wasLocked', EXISTS (SELECT 1 FROM matchings m WHERE m.ipo_id = i.id AND m.status = 'LOCKED'),
+                'requests', (SELECT count(*) FROM requests r WHERE r.ipo_id = i.id))
+       FROM ipos i WHERE i.id = $1
+       RETURNING ipo_id
+     )
+     DELETE FROM ipos WHERE id IN (SELECT ipo_id FROM log) RETURNING id`,
+    [ipoId, reason, admin, Date.now()],
+  );
+  if (done.length === 0) throw new Error("IPO not found (it may already be deleted)");
+  await audit("ipo.delete", ipoId, { reason, by: admin });
+  revalidatePath("/", "layout");
+  redirect("/");
 }
 
 /** Company code: 2 to 4 letters, unique across IPOs (lengthen it if it clashes with an earlier IPO). */
@@ -125,17 +268,14 @@ export async function saveRequests(formData: FormData): Promise<void> {
   const changes: Record<string, number> = {};
   for (const p of people) {
     const raw = str(formData, `splits_${p.id}`);
+    if (raw !== "" && !/^\d+$/.test(raw)) throw new Error("Splits must be whole numbers (digits only)");
     const n = raw === "" ? 0 : Number(raw);
-    if (!Number.isInteger(n) || n < 0) throw new Error("Splits must be whole numbers");
-    if (n === 0) {
-      await q("DELETE FROM requests WHERE ipo_id=$1 AND person_id=$2", [ipoId, p.id]);
-    } else {
-      await q(
-        `INSERT INTO requests (ipo_id, person_id, splits, requested_at) VALUES ($1,$2,$3,$4)
-         ON CONFLICT (ipo_id, person_id) DO UPDATE SET splits = EXCLUDED.splits`,
-        [ipoId, p.id, n, Date.now()],
-      );
-    }
+    // Zero is stored too: it records "this person does not invest", so the form is not prefilled again next time.
+    await q(
+      `INSERT INTO requests (ipo_id, person_id, splits, requested_at) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (ipo_id, person_id) DO UPDATE SET splits = EXCLUDED.splits`,
+      [ipoId, p.id, n, Date.now()],
+    );
     changes[p.id] = n;
   }
   await audit("requests.save", ipoId, changes);
@@ -185,15 +325,12 @@ async function applyFriendsText(text: string): Promise<{ updated: number; unknow
   return { updated, unknown: parsed.unknown };
 }
 
-/** Friend lists: pasted text, an uploaded file, or apps/web/private/friends.txt. */
-export async function syncFriendsFromFile(formData: FormData): Promise<void> {
-  await requireAdmin();
-  const pasted = String(formData.get("friendsText") ?? "").trim();
-  const text = pasted || (await uploadedText(formData, "friendsFile")) || (await readSeed("friends.txt", "friends.example.txt"));
-  const r = await applyFriendsText(text);
-  await audit("friends.sync", "friends", r);
-  revalidatePath("/people");
-  redirect(`/people?synced=${r.updated}${r.unknown.length ? `&unknown=${encodeURIComponent(r.unknown.join(", "))}` : ""}`);
+/** Makes every friend link two-way (used after loading a whole group from files). */
+async function makeAllFriendsMutual(): Promise<void> {
+  const rows = await q<{ id: string; friends: string[] }>("SELECT id, friends FROM people");
+  const lists = new Map(rows.map((r) => [r.id, new Set(r.friends)]));
+  for (const [id, set] of lists) for (const f of set) lists.get(f)?.add(id);
+  for (const [id, set] of lists) await q("UPDATE people SET friends=$2::jsonb WHERE id=$1", [id, JSON.stringify([...set])]);
 }
 
 /** Replaces ALL current data with a group's data (uploaded files, private files, or the fictional example). */
@@ -215,6 +352,7 @@ export async function loadDemoData(formData: FormData): Promise<void> {
     }
   }
   await applyFriendsText(friendsText);
+  await makeAllFriendsMutual();
   const ipoId = newId("ipo");
   await q(
     "INSERT INTO ipos (id, name, abbr, price_paise, lot_size, splits_per_app, policy, created_at) VALUES ($1,$2,$3,$4,$5,4,'ROUND_ROBIN',$6)",
@@ -261,7 +399,7 @@ export async function buildInput(ipoId: string): Promise<EngineInput> {
       isSelf: p.is_self,
       available: !off.has(p.id),
     })),
-    requests: reqs.map((r) => ({ personId: r.person_id, splits: r.splits, requestedAt: r.requested_at })),
+    requests: reqs.filter((r) => r.splits > 0).map((r) => ({ personId: r.person_id, splits: r.splits, requestedAt: r.requested_at })),
   };
 }
 

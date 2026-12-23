@@ -179,8 +179,9 @@ describe("capacity edge cases", () => {
     const one = mk(8, [8]);
     const r = runMatching(one);
     expect(checkInvariants(one, r)).toEqual([]);
-    // one person cannot fill 4-slot applications with distinct people: everything waitlisted
-    expect(r.totals.allocatedSplits).toBe(0);
+    // fewer investors than splits per lot: lots are still filled, with repeated slots (flagged)
+    expect(r.totals.allocatedSplits).toBe(8);
+    expect(r.repeatedSlots).toBe(true);
   });
 
   it("supports other split counts (2, 3, 5)", () => {

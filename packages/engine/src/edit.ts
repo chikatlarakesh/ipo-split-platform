@@ -99,6 +99,9 @@ export function swapSlots(
   if (!A.lot.slots.includes(a.personId) || !B.lot.slots.includes(b.personId)) {
     return { ok: false, error: "That person is not in that lot (the page may be out of date)" };
   }
+  if (A.lot.slots.filter((s) => s === a.personId).length > 1 || B.lot.slots.filter((s) => s === b.personId).length > 1) {
+    return { ok: false, error: "That person holds more than one slot in this lot; swapping is not supported for repeated slots" };
+  }
   if (a.personId === b.personId) return { ok: false, error: "Both slots belong to the same person; nothing to swap" };
   if (B.lot.slots.includes(a.personId)) return { ok: false, error: "The first person is already in the second lot" };
   if (A.lot.slots.includes(b.personId)) return { ok: false, error: "The second person is already in the first lot" };
