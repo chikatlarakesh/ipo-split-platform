@@ -4,12 +4,14 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { isValidPan, normalizePan, recompute, runMatching, parseFriends, parseRupees, setLeader, setMutualFriends, swapSlots, type EngineInput, type MatchingResult, type ShortagePolicy } from "@ipo/engine";
+import { isValidPan, normalizePan, rearrange, recompute, runMatching, parseFriends, parseRupees, setLeader, setMutualFriends, swapSlots, type EngineInput, type MatchingResult, type ShortagePolicy } from "@ipo/engine";
 import { parseCrores } from "./format";
 import { changeCredentials, checkLogin, endSession, requireAdmin, startSession } from "./auth";
 import { audit, newId, one, q } from "./db";
 import { encryptPan, panHash } from "./pan";
+import { buildInput } from "./input";
 import { matchingsReferencing } from "./refs";
+import { describeInputChanges } from "./stale";
 
 const POLICIES: ShortagePolicy[] = ["ROUND_ROBIN", "FCFS", "PROPORTIONAL"];
 
@@ -336,6 +338,8 @@ async function makeAllFriendsMutual(): Promise<void> {
 /** Replaces ALL current data with a group's data (uploaded files, private files, or the fictional example). */
 export async function loadDemoData(formData: FormData): Promise<void> {
   await requireAdmin();
+  // Server-side guard as well as the dialog: this erases everything, so it needs the typed word.
+  if (str(formData, "confirmText") !== "REPLACE") fail("/settings", 'Nothing was changed. Type REPLACE to confirm that all current data should be erased.');
   const groupText = (await uploadedText(formData, "groupFile")) ?? (await readSeed("group.json", "group.example.json"));
   const friendsText = (await uploadedText(formData, "friendsFile")) ?? (await readSeed("friends.txt", "friends.example.txt"));
   const data = JSON.parse(groupText) as SeedGroup;
@@ -368,41 +372,6 @@ export async function loadDemoData(formData: FormData): Promise<void> {
   redirect(`/ipos/${ipoId}`);
 }
 // ---------- matching ----------
-export async function buildInput(ipoId: string): Promise<EngineInput> {
-  const ipo = await one<{
-    price_paise: number;
-    lot_size: number;
-    splits_per_app: number;
-    policy: ShortagePolicy;
-  }>("SELECT price_paise, lot_size, splits_per_app, policy FROM ipos WHERE id=$1", [ipoId]);
-  if (!ipo) throw new Error("IPO not found");
-  const people = await q<{ id: string; name: string; friends: string[] }>("SELECT id, name, friends FROM people ORDER BY id");
-  const pans = await q<{ id: string; label: string; controller_id: string; is_self: boolean }>(
-    "SELECT id, label, controller_id, is_self FROM pans ORDER BY id",
-  );
-  const off = new Set(
-    (await q<{ pan_id: string }>("SELECT pan_id FROM ipo_pan_unavailable WHERE ipo_id=$1", [ipoId])).map((r) => r.pan_id),
-  );
-  const reqs = await q<{ person_id: string; splits: number; requested_at: number }>(
-    "SELECT person_id, splits, requested_at FROM requests WHERE ipo_id=$1 ORDER BY requested_at, person_id",
-    [ipoId],
-  );
-  return {
-    splitsPerApp: ipo.splits_per_app,
-    lotPaise: ipo.price_paise * ipo.lot_size,
-    shortagePolicy: ipo.policy,
-    people: people.map((p) => ({ id: p.id, name: p.name, friends: p.friends })),
-    pans: pans.map((p) => ({
-      id: p.id,
-      label: p.label,
-      controllerId: p.controller_id,
-      isSelf: p.is_self,
-      available: !off.has(p.id),
-    })),
-    requests: reqs.filter((r) => r.splits > 0).map((r) => ({ personId: r.person_id, splits: r.splits, requestedAt: r.requested_at })),
-  };
-}
-
 async function nextGroupNumber(): Promise<number> {
   const r = await one<{ value: string }>("SELECT value FROM settings WHERE key='next_group_number'");
   return Number(r?.value ?? "10");
@@ -428,17 +397,26 @@ export async function generateMatching(formData: FormData): Promise<void> {
 export async function lockMatching(formData: FormData): Promise<void> {
   await requireAdmin();
   const id = str(formData, "matchingId");
-  const m = await one<{ ipo_id: string; status: string; group_base: number; locked_at: number | null; result: MatchingResult }>(
-    "SELECT ipo_id, status, group_base, locked_at, result FROM matchings WHERE id=$1",
+  const m = await one<{ ipo_id: string; status: string; group_base: number; locked_at: number | null; result: MatchingResult; input: EngineInput }>(
+    "SELECT ipo_id, status, group_base, locked_at, result, input FROM matchings WHERE id=$1",
     [id],
   );
   if (!m) throw new Error("Matching not found");
   if (m.status !== "DRAFT") throw new Error("Only a current draft can be locked");
+  const changes = await staleChanges(m.ipo_id, m.input, m.result);
+  if (changes.length > 0 && formData.get("acknowledgeStale") !== "on") {
+    redirect(`/ipos/${m.ipo_id}?err=${encodeURIComponent("This draft is out of date, so it was not locked. " + changes.join(" ") + " Re-run or update the matching, or tick \"lock anyway\".")}`);
+  }
   // Group numbers are consumed the first time a matching is locked; re-locking after a reopen keeps its numbers.
   let base = m.group_base;
   if (m.locked_at === null) {
     base = await nextGroupNumber();
     await q("UPDATE settings SET value=$1 WHERE key='next_group_number'", [String(base + m.result.groups.length)]);
+  }
+  else {
+    // A reopened matching may have gained groups: make sure their numbers are not handed out again later.
+    const need = base + m.result.groups.length;
+    if (need > (await nextGroupNumber())) await q("UPDATE settings SET value=$1 WHERE key='next_group_number'", [String(need)]);
   }
   await q("UPDATE matchings SET status='LOCKED', locked_at=COALESCE(locked_at,$2), group_base=$3 WHERE id=$1", [id, Date.now(), base]);
   // Locking publishes a read-only link. It stays valid until the matching is reopened, which revokes it.
@@ -459,6 +437,103 @@ export async function reopenMatching(formData: FormData): Promise<void> {
   await q("UPDATE ipos SET share_token=NULL WHERE id=$1", [m.ipo_id]); // revoke the public link
   await audit("matching.reopen", id, { ipoId: m.ipo_id, reason });
   revalidatePath(`/ipos/${m.ipo_id}`);
+}
+
+/** What changed since a draft was built (empty = up to date). */
+async function staleChanges(ipoId: string, built: EngineInput, result: MatchingResult): Promise<string[]> {
+  const now = await buildInput(ipoId);
+  const people = await q<{ id: string; name: string }>("SELECT id, name FROM people");
+  const pans = await q<{ id: string; label: string }>("SELECT id, label FROM pans");
+  return describeInputChanges(
+    built,
+    now,
+    result,
+    Object.fromEntries(people.map((p) => [p.id, p.name])),
+    Object.fromEntries(pans.map((p) => [p.id, p.label])),
+  );
+}
+
+/**
+ * Late change: keep the current draft and move as few people as possible to match today's requests and PAN
+ * availability. If that cannot be done cleanly the draft is left alone and the admin is told to re-run.
+ */
+export async function rearrangeMatching(formData: FormData): Promise<void> {
+  await requireAdmin();
+  let matchingId = str(formData, "matchingId");
+  if (!matchingId) {
+    const d = await one<{ id: string }>("SELECT id FROM matchings WHERE ipo_id=$1 AND status='DRAFT' ORDER BY version DESC LIMIT 1", [str(formData, "ipoId")]);
+    matchingId = d?.id ?? "";
+  }
+  const m = await one<{ id: string; ipo_id: string; status: string; result: MatchingResult }>(
+    "SELECT id, ipo_id, status, result FROM matchings WHERE id=$1",
+    [matchingId],
+  );
+  if (!m) throw new Error("Matching not found");
+  if (m.status !== "DRAFT") throw new Error("Only a draft can be updated. Reopen a locked matching first (reason required).");
+  const input = await buildInput(m.ipo_id);
+  const out = rearrange(input, m.result);
+  if (!out) {
+    redirect(`/ipos/${m.ipo_id}?err=${encodeURIComponent("These changes are too big to apply without rebuilding the groups (for example fewer investors than splits per lot). Use Re-run matching instead.")}`);
+  }
+  await q("UPDATE matchings SET result=$2::jsonb, input=$3::jsonb WHERE id=$1", [m.id, JSON.stringify(out.result), JSON.stringify(input)]);
+  await audit("matching.rearrange", m.id, { ipoId: m.ipo_id, movedSlots: out.movedSlots });
+  revalidatePath(`/ipos/${m.ipo_id}`);
+  redirect(`/ipos/${m.ipo_id}`);
+}
+
+/** Marks one planned payment of a LOCKED matching as paid or pending. */
+export async function setPaymentPaid(formData: FormData): Promise<void> {
+  const admin = await requireAdmin();
+  const matchingId = str(formData, "matchingId");
+  const fromId = str(formData, "fromId");
+  const toId = str(formData, "toId");
+  const paid = str(formData, "paid") === "1";
+  const m = await one<{ ipo_id: string; status: string; result: MatchingResult }>("SELECT ipo_id, status, result FROM matchings WHERE id=$1", [matchingId]);
+  if (!m || m.status !== "LOCKED") throw new Error("Payments can be marked only on a locked matching");
+  const t = m.result.settlement.transfers.find((x) => x.fromId === fromId && x.toId === toId);
+  if (!t) throw new Error("That payment is not part of this matching");
+  if (paid) {
+    await q(
+      `INSERT INTO payment_status (matching_id, from_id, to_id, amount_paise, paid_at, paid_by) VALUES ($1,$2,$3,$4,$5,$6)
+       ON CONFLICT (matching_id, from_id, to_id) DO UPDATE SET amount_paise=EXCLUDED.amount_paise, paid_at=EXCLUDED.paid_at, paid_by=EXCLUDED.paid_by`,
+      [matchingId, fromId, toId, t.amountPaise, Date.now(), admin],
+    );
+  } else {
+    await q("DELETE FROM payment_status WHERE matching_id=$1 AND from_id=$2 AND to_id=$3", [matchingId, fromId, toId]);
+  }
+  await audit("payment.mark", matchingId, { fromId, toId, amountPaise: t.amountPaise, paid });
+  revalidatePath(`/ipos/${m.ipo_id}`);
+}
+
+/** Adds or replaces the PAN card number of an existing PAN account. Own accounts must always keep one. */
+export async function updatePanNumber(formData: FormData): Promise<void> {
+  await requireAdmin();
+  const panId = str(formData, "panId");
+  const pan = await one<{ label: string; controller_id: string; is_self: boolean; pan_number_hash: string | null }>(
+    "SELECT label, controller_id, is_self, pan_number_hash FROM pans WHERE id=$1",
+    [panId],
+  );
+  if (!pan) fail("/people", "That PAN account no longer exists");
+  const back = `/people?p=${pan.controller_id}`;
+  const raw = str(formData, "panNumber");
+  if (!raw) {
+    if (pan.is_self) fail(back, "An own PAN account must keep its PAN card number. Enter the new number to replace it.");
+    if (pan.pan_number_hash) {
+      await q("UPDATE pans SET pan_number_enc=NULL, pan_number_hash=NULL WHERE id=$1", [panId]);
+      await audit("pan.number", panId, { label: pan.label, change: "removed" });
+    }
+    revalidatePath("/people");
+    redirect(back);
+  }
+  if (!isValidPan(raw)) fail(back, PAN_FORMAT_HELP);
+  const normalized = normalizePan(raw);
+  const hash = panHash(normalized);
+  const dup = await one<{ label: string }>("SELECT label FROM pans WHERE pan_number_hash=$1 AND id<>$2", [hash, panId]);
+  if (dup) fail(back, `This PAN card number is already saved on the PAN account "${dup.label}"`);
+  await q("UPDATE pans SET pan_number_enc=$2, pan_number_hash=$3 WHERE id=$1", [panId, encryptPan(normalized), hash]);
+  await audit("pan.number", panId, { label: pan.label, change: pan.pan_number_hash ? "replaced" : "added" });
+  revalidatePath("/people");
+  redirect(back);
 }
 
 // ---------- admin editing ----------

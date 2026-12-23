@@ -2,7 +2,7 @@ import { Submit } from "@/components/submit-button";
 import { notFound } from "next/navigation";
 import { headers } from "next/headers";
 import { CopyLink } from "@/components/copy-link";
-import { formatPaise, type MatchingResult } from "@ipo/engine";
+import { formatPaise, type EngineInput, type MatchingResult, type Transfer } from "@ipo/engine";
 import { MatchingView } from "@/components/matching-view";
 import { SwapTool } from "@/components/swap-tool";
 import { ConfirmAction } from "@/components/confirm-dialog";
@@ -11,7 +11,9 @@ import {
   deleteIpo,
   generateMatching,
   lockMatching,
+  rearrangeMatching,
   reopenMatching,
+  setPaymentPaid,
   saveRequests,
   savePanAvailability,
   setGroupLeader,
@@ -22,21 +24,24 @@ import {
 import { one, q } from "@/lib/db";
 import { formatCrores } from "@/lib/format";
 import { buildGroupMeta } from "@/lib/group-meta";
+import { buildInput } from "@/lib/input";
+import { transferKey } from "@/lib/messages";
+import { describeInputChanges } from "@/lib/stale";
 
 interface Ipo {
   id: string; name: string; abbr: string | null; price_paise: number; lot_size: number; splits_per_app: number; policy: string; share_token: string | null; issue_size_cr: number | null;
 }
-interface MatchingRow { id: string; version: number; status: string; result: MatchingResult; created_at: number; group_base: number }
+interface MatchingRow { id: string; version: number; status: string; result: MatchingResult; input: EngineInput; created_at: number; group_base: number }
 
 export default async function IpoPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ swapError?: string }>;
+  searchParams: Promise<{ swapError?: string; err?: string }>;
 }) {
   const { id } = await params;
-  const { swapError } = await searchParams;
+  const { swapError, err } = await searchParams;
   const h = await headers();
   const host = h.get("x-forwarded-host") ?? h.get("host") ?? "localhost:3000";
   const origin = `${h.get("x-forwarded-proto") ?? (host.startsWith("localhost") ? "http" : "https")}://${host}`;
@@ -52,7 +57,7 @@ export default async function IpoPage({
     (await q<{ person_id: string; splits: number }>("SELECT person_id, splits FROM requests WHERE ipo_id=$1", [id])).map((r) => [r.person_id, r.splits]),
   );
   const matchings = await q<MatchingRow>(
-    "SELECT id, version, status, result, created_at, group_base FROM matchings WHERE ipo_id=$1 ORDER BY version DESC",
+    "SELECT id, version, status, result, input, created_at, group_base FROM matchings WHERE ipo_id=$1 ORDER BY version DESC",
     [id],
   );
   const locked = matchings.find((m) => m.status === "LOCKED");
@@ -66,6 +71,16 @@ export default async function IpoPage({
   const availPans = pans.filter((p) => !off.has(p.id));
   const totalRequested = [...reqs.values()].reduce((a, b) => a + b, 0);
   const abbr = ipo.abbr ?? "??";
+
+  // Has anything the draft was built from changed since? (Locked matchings cannot change their inputs.)
+  const staleChanges =
+    shown?.status === "DRAFT" ? describeInputChanges(shown.input, await buildInput(id), shown.result, names, panLabels) : [];
+  const paidKeys =
+    shown?.status === "LOCKED"
+      ? (await q<{ from_id: string; to_id: string; amount_paise: number }>("SELECT from_id, to_id, amount_paise FROM payment_status WHERE matching_id=$1", [shown.id])).map(
+          (r) => `${r.from_id}|${r.to_id}|${r.amount_paise}`,
+        )
+      : [];
 
   const meta = shown
     ? buildGroupMeta(abbr, shown.group_base, shown.result, pans.map((p) => ({ id: p.id, controllerId: p.controller_id, isSelf: p.is_self })), names)
@@ -104,6 +119,8 @@ export default async function IpoPage({
           </ConfirmAction>
         </span>
       </h1>
+
+      {err && <div className="card" style={{ color: "var(--danger)" }}>{err}</div>}
 
       <div className="cards">
         {ipo.issue_size_cr !== null && <div className="card"><div className="muted small">Issue size</div><div className="big">{formatCrores(ipo.issue_size_cr)}</div></div>}
@@ -189,12 +206,33 @@ export default async function IpoPage({
       <form action={generateMatching} className="row">
         <input type="hidden" name="ipoId" value={ipo.id} />
         <Submit disabled={!!locked || totalRequested === 0}>{matchings.length ? "Re-run matching (new draft)" : "Generate matching"}</Submit>
+        {shown?.status === "DRAFT" && (
+          <Submit className="secondary" formAction={rearrangeMatching} title="Keep the current groups and move as few people as possible">
+            Update with minimal changes
+          </Submit>
+        )}
         {matchings.length > 0 && (
           <span className="muted small">
             Versions: {matchings.map((m) => `v${m.version} ${m.status.toLowerCase()}`).join(" · ")}. Re-running replaces the current draft and discards hand edits.
           </span>
         )}
       </form>
+
+      {shown?.status === "DRAFT" && staleChanges.length > 0 && (
+        <div className="notes warn" role="alert" style={{ paddingLeft: 14 }}>
+          <b>This draft is out of date.</b> Inputs changed since it was built, so it does not reflect them:
+          <ul style={{ margin: "6px 0 6px 18px", padding: 0 }}>
+            {staleChanges.map((c, i) => (
+              <li key={i}>{c}</li>
+            ))}
+          </ul>
+          Use <b>Update with minimal changes</b> (keeps the groups, moves as few people as possible) or <b>Re-run matching</b> (builds new groups, discards hand edits).
+          <form action={rearrangeMatching} style={{ marginTop: 8 }}>
+            <input type="hidden" name="matchingId" value={shown.id} />
+            <Submit>Update with minimal changes</Submit>
+          </form>
+        </div>
+      )}
 
       {shown && (
         <>
@@ -204,17 +242,25 @@ export default async function IpoPage({
               <span className="muted small"> · groups numbered from {String(shown.group_base).padStart(3, "0")} · a draft changes nothing until you lock it</span>
             </div>
             {shown.status === "DRAFT" && (
-              <form action={lockMatching}>
+              <form action={lockMatching} className="row" style={{ display: "flex", gap: 10, alignItems: "center" }}>
                 <input type="hidden" name="matchingId" value={shown.id} />
+                {staleChanges.length > 0 && (
+                  <label className="small" style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                    <input type="checkbox" name="acknowledgeStale" style={{ width: "auto" }} /> lock anyway (ignore the changes above)
+                  </label>
+                )}
                 <Submit>Approve &amp; lock</Submit>
               </form>
             )}
             {shown.status === "LOCKED" && (
+              <div className="row" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+                <a href={`/ipos/${ipo.id}/pdf`} className="secondary" style={{ border: "1px solid var(--line)", borderRadius: 8, padding: "8px 14px", color: "var(--text)" }}>Export PDF</a>
               <form action={reopenMatching} className="row">
                 <input type="hidden" name="matchingId" value={shown.id} />
                 <input name="reason" placeholder="Reason for reopening" required minLength={5} />
                 <Submit className="danger">Reopen to edit (audited)</Submit>
               </form>
+              </div>
             )}
           </div>
 
@@ -226,6 +272,22 @@ export default async function IpoPage({
             names={names}
             panLabels={panLabels}
             meta={meta}
+            ipoName={ipo.name}
+            locked={shown.status === "LOCKED"}
+            paidKeys={paidKeys}
+            paymentToggle={
+              shown.status === "LOCKED"
+                ? (t: Transfer, isPaid: boolean) => (
+                    <form action={setPaymentPaid}>
+                      <input type="hidden" name="matchingId" value={shown.id} />
+                      <input type="hidden" name="fromId" value={t.fromId} />
+                      <input type="hidden" name="toId" value={t.toId} />
+                      <input type="hidden" name="paid" value={isPaid ? "0" : "1"} />
+                      <Submit className="secondary small-btn">{isPaid ? "Mark pending" : "Mark paid"}</Submit>
+                    </form>
+                  )
+                : undefined
+            }
             groupExtra={
               editable
                 ? (gi, groupId) => (

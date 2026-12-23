@@ -22,7 +22,8 @@ Your people, PAN labels and friend lists persist between IPOs. Do not use **Repl
 3. On the IPO page: untick PAN accounts that cannot be used, enter each person's fixed splits and **Save requests**, then **Generate matching** (a draft).
 4. Review the draft; swap people, change leaders. Re-running the matching discards hand edits, so edit last.
 5. **Approve & lock**. Groups take the next free numbers and a read-only link appears.
-6. Late change: **Reopen to edit** (reason required, audited). This revokes the link; locking again creates a new one and keeps the group numbers.
+6. Late change: **Reopen to edit** (reason required, audited). This revokes the link; locking again creates a new one and keeps the group numbers. After changing requests, the draft shows an **out of date** warning; **Update with minimal changes** re-arranges only what is needed instead of starting over (locking an out-of-date draft needs "lock anyway").
+7. Once locked: mark each payment **Paid / Pending** (with a paid total), **Copy for WhatsApp** per group or the payment list, and **Export PDF** (one file per locked IPO).
 
 ## Read-only share link
 - Locking a matching creates a long random link, `/s/<token>`, shown on the IPO page with a Copy button. It works on any device without signing in and shows only the locked arrangement (never a draft).
@@ -52,11 +53,4 @@ Your people, PAN labels and friend lists persist between IPOs. Do not use **Repl
 - The admin pages show a spinner on every submit button and a loading screen while a page loads.
 
 ## Not built yet
-- Minimal re-arrangement for late changes (people joining or changing their request after groups are formed); today you reopen and edit by hand or regenerate.
-
-## Deploy (free): Vercel + Neon
-The app uses embedded files locally and real Postgres when `DATABASE_URL` is set.
-1. Create a free Postgres database at neon.tech and copy its connection string.
-2. Import this repo at vercel.com with Root Directory `apps/web` and set environment variables: `DATABASE_URL`, `ADMIN_PASSWORD`, `AUTH_SECRET` (any long random string).
-3. Deploy. Every push to `main` redeploys. Then sign in as `admin` and upload your private group/friends files from the dashboard.
-Keep connection strings and secrets in the host's environment settings only, never in the repository.
+- Archiving people who appear in locked IPOs (today they cannot be deleted).

@@ -1,3 +1,4 @@
+import { ConfirmFormButton } from "@/components/confirm-form-button";
 import { Submit } from "@/components/submit-button";
 import { changeAdminCredentials, loadDemoData } from "@/lib/actions";
 
@@ -16,7 +17,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <div><Submit>Save credentials</Submit></div>
       </form>
 
-      <form action={loadDemoData} className="card stack">
+      <form id="replace-all-form" action={loadDemoData} className="card stack">
         <span className="muted small">
           Loads a whole group at once (people, PAN accounts, requests, friends). This erases all current data.
           Upload your own group file and friends file, or leave both empty to use the private files on this
@@ -25,7 +26,18 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <div className="row">
           <label className="f">Group file (.json)<input type="file" name="groupFile" accept=".json,application/json" /></label>
           <label className="f">Friends file (.txt)<input type="file" name="friendsFile" accept=".txt,text/plain" /></label>
-          <Submit className="secondary">Replace all data</Submit>
+          <ConfirmFormButton
+            formId="replace-all-form"
+            buttonLabel="Replace all data"
+            title="Replace all data?"
+            word="REPLACE"
+            confirmLabel="Erase everything and load"
+          >
+            <p style={{ marginTop: 0 }}>
+              This <b>permanently erases</b> all people, PAN accounts (and saved PAN card numbers), friend lists, IPOs, requests and
+              matchings, then loads the group from the files above (or the example group if none are chosen). It cannot be undone.
+            </p>
+          </ConfirmFormButton>
         </div>
       </form>
     </div>
