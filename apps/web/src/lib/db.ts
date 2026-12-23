@@ -98,6 +98,14 @@ CREATE TABLE IF NOT EXISTS payment_status (
   paid_by text NOT NULL,
   PRIMARY KEY (matching_id, from_id, to_id)
 );
+-- which lots of a locked matching have been applied on the broker side (a row = applied)
+CREATE TABLE IF NOT EXISTS lot_status (
+  matching_id text NOT NULL REFERENCES matchings(id) ON DELETE CASCADE,
+  pan_id text NOT NULL,
+  applied_at double precision NOT NULL,
+  applied_by text NOT NULL,
+  PRIMARY KEY (matching_id, pan_id)
+);
 -- permanent record of deleted IPOs
 CREATE TABLE IF NOT EXISTS ipo_deletions (
   id bigserial PRIMARY KEY,

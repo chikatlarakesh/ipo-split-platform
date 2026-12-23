@@ -505,6 +505,27 @@ export async function setPaymentPaid(formData: FormData): Promise<void> {
   revalidatePath(`/ipos/${m.ipo_id}`);
 }
 
+/** Marks one lot (identified by its PAN account) of a LOCKED matching as applied or not applied. */
+export async function setLotApplied(formData: FormData): Promise<void> {
+  const admin = await requireAdmin();
+  const matchingId = str(formData, "matchingId");
+  const panId = str(formData, "panId");
+  const applied = str(formData, "applied") === "1";
+  const m = await one<{ ipo_id: string; status: string; result: MatchingResult }>("SELECT ipo_id, status, result FROM matchings WHERE id=$1", [matchingId]);
+  if (!m || m.status !== "LOCKED") throw new Error("Lots can be marked as applied only on a locked matching");
+  if (!m.result.groups.some((g) => g.apps.some((a) => a.panId === panId))) throw new Error("That lot is not part of this matching");
+  if (applied) {
+    await q(
+      "INSERT INTO lot_status (matching_id, pan_id, applied_at, applied_by) VALUES ($1,$2,$3,$4) ON CONFLICT (matching_id, pan_id) DO UPDATE SET applied_at=EXCLUDED.applied_at, applied_by=EXCLUDED.applied_by",
+      [matchingId, panId, Date.now(), admin],
+    );
+  } else {
+    await q("DELETE FROM lot_status WHERE matching_id=$1 AND pan_id=$2", [matchingId, panId]);
+  }
+  await audit("lot.mark", matchingId, { panId, applied });
+  revalidatePath(`/ipos/${m.ipo_id}`);
+}
+
 /** Adds or replaces the PAN card number of an existing PAN account. Own accounts must always keep one. */
 export async function updatePanNumber(formData: FormData): Promise<void> {
   await requireAdmin();
