@@ -18,6 +18,8 @@ export function MatchingView({
   locked = false,
   paidKeys = [],
   paymentToggle,
+  appliedPanIds = [],
+  lotToggle,
 }: {
   result: MatchingResult;
   names: Record<string, string>;
@@ -33,12 +35,19 @@ export function MatchingView({
   paidKeys?: string[];
   /** Admin-only Paid / Pending button for one payment (locked matchings). */
   paymentToggle?: (t: Transfer, paid: boolean) => ReactNode;
+  /** PAN account ids of lots marked as applied (locked matchings). */
+  appliedPanIds?: string[];
+  /** Admin-only Applied / Not applied button for one lot (locked matchings). */
+  lotToggle?: (panId: string, applied: boolean) => ReactNode;
 }) {
   const n = (id: string) => names[id] ?? id;
   const t = result.totals;
   /** People with at least one split in this matching. Everyone else is a non-investor (holds a PAN only). */
   const investors = new Set(result.contributions.filter((c) => c.splits > 0).map((c) => c.personId));
   const paid = new Set(paidKeys);
+  const appliedSet = new Set(appliedPanIds);
+  const lotTotal = result.groups.reduce((s, g) => s + g.apps.length, 0);
+  const lotsApplied = result.groups.reduce((s, g) => s + g.apps.filter((a) => appliedSet.has(a.panId)).length, 0);
   const msgCtx = { result, names, panLabels, meta, ipoName, paidKeys: paid, investors };
   const transfers = result.settlement.transfers;
   const totalDue = transfers.reduce((s, x) => s + x.amountPaise, 0);
@@ -46,6 +55,12 @@ export function MatchingView({
   const paidCount = transfers.filter((x) => paid.has(transferKey(x))).length;
   return (
     <div className="stack">
+      {locked && lotTotal > 0 && (
+        <div className="card small">
+          <b>{lotsApplied} of {lotTotal} lot{lotTotal === 1 ? "" : "s"} applied</b>
+          {lotsApplied === lotTotal && <span className="badge locked" style={{ marginLeft: 8 }}>All applied</span>}
+        </div>
+      )}
       <div className="cards">
         <Stat label="Lots used" value={`${t.activeApps}`} sub={t.inactiveApps ? `${t.inactiveApps} not needed` : undefined} />
         <Stat label="Splits assigned" value={`${t.allocatedSplits} / ${t.requestedSplits}`} sub="assigned / requested" />
@@ -105,9 +120,15 @@ export function MatchingView({
             </header>
             <div className="apps">
               {group.apps.map((lot, i) => (
-                <div key={lot.panId} className="app">
-                  <div className="small">
-                    Lot {i + 1} · <b>{panLabels[lot.panId] ?? lot.panId}</b>
+                <div key={lot.panId} className={locked && appliedSet.has(lot.panId) ? "app applied" : "app"}>
+                  <div className="small" style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                    <span>
+                      Lot {i + 1} · <b>{panLabels[lot.panId] ?? lot.panId}</b>
+                    </span>
+                    {locked && (
+                      <span className={appliedSet.has(lot.panId) ? "badge locked" : "badge"}>{appliedSet.has(lot.panId) ? "Applied" : "Not applied"}</span>
+                    )}
+                    {locked && lotToggle && <span style={{ marginLeft: "auto" }}>{lotToggle(lot.panId, appliedSet.has(lot.panId))}</span>}
                   </div>
                   <div className="slots">
                     {lot.slots.map((s, k) => (

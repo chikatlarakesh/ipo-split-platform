@@ -23,7 +23,7 @@ Your people, PAN labels and friend lists persist between IPOs. Do not use **Repl
 4. Review the draft; swap people, change leaders. Re-running the matching discards hand edits, so edit last.
 5. **Approve & lock**. Groups take the next free numbers and a read-only link appears.
 6. Late change: **Reopen to edit** (reason required, audited). This revokes the link; locking again creates a new one and keeps the group numbers. After changing requests, the draft shows an **out of date** warning; **Update with minimal changes** re-arranges only what is needed instead of starting over (locking an out-of-date draft needs "lock anyway").
-7. Once locked: mark each payment **Paid / Pending** (with a paid total), **Copy for WhatsApp** per group or the payment list, and **Export PDF** (one file per locked IPO).
+7. Once locked: mark each lot **Applied** (green, also shown on the read-only link), mark each payment **Paid / Pending** (with a paid total), **Copy for WhatsApp** per group or the payment list, and **Export PDF** (one file per locked IPO).
 
 ## Read-only share link
 - Locking a matching creates a long random link, `/s/<token>`, shown on the IPO page with a Copy button. It works on any device without signing in and shows only the locked arrangement (never a draft).

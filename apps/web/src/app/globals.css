@@ -89,6 +89,7 @@ label.f { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
 .group header { display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; margin-bottom: 8px; }
 .apps { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
 .app { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.app.applied { border-color: var(--ok); background: var(--badge-ok-bg); }
 .slots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .chip { background: var(--chip-bg); color: var(--text); border-radius: 6px; padding: 2px 8px; font-size: 13px; }
 .chip.holder { background: var(--chip-holder-bg); font-weight: 600; }

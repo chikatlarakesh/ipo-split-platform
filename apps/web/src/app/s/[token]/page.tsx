@@ -26,6 +26,7 @@ export default async function SharedIpo({ params }: { params: Promise<{ token: s
   const names = Object.fromEntries(people.map((p) => [p.id, p.name]));
   const panLabels = Object.fromEntries(pans.map((p) => [p.id, p.label]));
   const paid = m ? await q<{ from_id: string; to_id: string; amount_paise: number }>("SELECT from_id, to_id, amount_paise FROM payment_status WHERE matching_id=$1", [m.id]) : [];
+  const appliedPanIds = m ? (await q<{ pan_id: string }>("SELECT pan_id FROM lot_status WHERE matching_id=$1", [m.id])).map((r) => r.pan_id) : [];
   const lot = ipo.price_paise * ipo.lot_size;
   const meta = m
     ? buildGroupMeta(ipo.abbr ?? "??", m.group_base, m.result, pans.map((p) => ({ id: p.id, controllerId: p.controller_id, isSelf: p.is_self })), names)
@@ -47,7 +48,7 @@ export default async function SharedIpo({ params }: { params: Promise<{ token: s
               {m.status === "LOCKED" ? "Final" : "Draft, may still change"}
             </span>
           </div>
-          <MatchingView result={m.result} names={names} panLabels={panLabels} meta={meta} ipoName={ipo.name} locked paidKeys={paid.map((r) => `${r.from_id}|${r.to_id}|${r.amount_paise}`)} />
+          <MatchingView result={m.result} names={names} panLabels={panLabels} meta={meta} ipoName={ipo.name} locked appliedPanIds={appliedPanIds} paidKeys={paid.map((r) => `${r.from_id}|${r.to_id}|${r.amount_paise}`)} />
         </>
       )}
     </div>

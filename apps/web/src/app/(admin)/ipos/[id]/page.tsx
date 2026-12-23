@@ -14,6 +14,7 @@ import {
   rearrangeMatching,
   reopenMatching,
   setPaymentPaid,
+  setLotApplied,
   saveRequests,
   savePanAvailability,
   setGroupLeader,
@@ -81,6 +82,9 @@ export default async function IpoPage({
           (r) => `${r.from_id}|${r.to_id}|${r.amount_paise}`,
         )
       : [];
+
+  const appliedPanIds =
+    shown?.status === "LOCKED" ? (await q<{ pan_id: string }>("SELECT pan_id FROM lot_status WHERE matching_id=$1", [shown.id])).map((r) => r.pan_id) : [];
 
   const meta = shown
     ? buildGroupMeta(abbr, shown.group_base, shown.result, pans.map((p) => ({ id: p.id, controllerId: p.controller_id, isSelf: p.is_self })), names)
@@ -275,6 +279,19 @@ export default async function IpoPage({
             ipoName={ipo.name}
             locked={shown.status === "LOCKED"}
             paidKeys={paidKeys}
+            appliedPanIds={appliedPanIds}
+            lotToggle={
+              shown.status === "LOCKED"
+                ? (panId: string, isApplied: boolean) => (
+                    <form action={setLotApplied}>
+                      <input type="hidden" name="matchingId" value={shown.id} />
+                      <input type="hidden" name="panId" value={panId} />
+                      <input type="hidden" name="applied" value={isApplied ? "0" : "1"} />
+                      <Submit className="secondary small-btn">{isApplied ? "Mark not applied" : "Mark applied"}</Submit>
+                    </form>
+                  )
+                : undefined
+            }
             paymentToggle={
               shown.status === "LOCKED"
                 ? (t: Transfer, isPaid: boolean) => (
