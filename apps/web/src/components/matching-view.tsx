@@ -113,9 +113,9 @@ export function MatchingView({
                 <b>{n(x.fromId)}</b> pays <b>{n(x.toId)}</b> {formatPaise(x.amountPaise)}
               </li>
             ) : (
-              // The receiver holds a PAN but invests nothing: they give their UPI ID to the person paying them.
+              // Receiver holds a PAN but invests nothing: shown as "X gives their UPI ID to Y for ₹Z" (X pays, Y receives).
               <li key={i}>
-                <b>{n(x.toId)}</b> gives their UPI ID to <b>{n(x.fromId)}</b> for {formatPaise(x.amountPaise)}.
+                <b>{n(x.fromId)}</b> gives their UPI ID to <b>{n(x.toId)}</b> for {formatPaise(x.amountPaise)}.
               </li>
             ),
           )}
